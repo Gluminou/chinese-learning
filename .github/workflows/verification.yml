@@ -1,0 +1,56 @@
+name: Vérification
+
+# Pourquoi ce fichier existe.
+#
+# Le 10 novembre 2026, dans le dépôt carnet-recettes, le format des données
+# a changé et le script qui fabrique les fichiers générés a été modifié en
+# conséquence, mais la version corrigée est restée hors du dépôt. Pendant
+# sept jours le dépôt a contenu un produit fini correct et une recette de
+# fabrication périmée, sans que rien ne le signale, parce que personne
+# n'exécutait jamais la copie commitée. Ce workflow l'exécute à chaque push.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Aucun fichier généré ici : index.html s'écrit à la main, et vendor/ contient des
+      # copies telles quelles de ts-fsrs 5.4.2 et hanzi-writer 3.7.3. Les leçons vivent dans
+      # le dépôt privé Gluminou/chinese-learning-data et se vérifient là-bas, à chaque push,
+      # avec tools/check-content.mjs de ce dépôt.
+
+      # Le vérificateur de contenu accepte le bon contenu et refuse chaque sorte d'erreur.
+      - name: Vérificateur de contenu
+        run: node tools/test/test-check.mjs
+
+      - name: Installer le navigateur
+        run: |
+          npm install --no-save 'playwright@^1'
+          npx playwright install --with-deps chromium
+
+      # Syntaxe de tous les .js et .json, concordance entre la version
+      # embarquée et version.json, puis chargement réel de index.html dans
+      # Chromium : toute exception JavaScript ou tout fichier du dépôt
+      # introuvable fait échouer le run.
+      - name: Syntaxe, versions, chargement et fichiers manquants
+        run: node .github/verify.mjs .
+
+      # Chaque écran ouvert avec le contenu d'exemple (tools/test/sample.json) : écran de clé
+      # présent sans clé, aucune erreur JavaScript, une carte de révision enregistrée.
+      - name: Tous les écrans
+        run: node tools/test/e2e.mjs
+
+      # Même système que toutes les apps de Gluminou : fichiers communs identiques à leurs
+      # originaux dans Gluminou/app-common, et installation sur l'écran d'accueil complète.
+      - name: Système commun des apps
+        run: node .github/check-common.mjs .
