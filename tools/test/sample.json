@@ -126,6 +126,25 @@
       1,
       0
      ]
+    },
+    {
+     "id": "L01-e03",
+     "n": 3,
+     "kind": "listenChoice",
+     "en": "Listen and tick the right answers.",
+     "cd": 1,
+     "items": [
+      [
+       {
+        "t": "好",
+        "py": "hǎo"
+       },
+       {
+        "t": "妈",
+        "py": "mā"
+       }
+      ]
+     ]
     }
    ]
   }
