@@ -1,9 +1,102 @@
 {
- "book": {"lessons": [{"id": "L01", "unit": 1, "n": 1, "en": "Greetings", "zh": "问好", "py": "wèn hǎo", "status": "done"}, {"id": "L02", "unit": 1, "n": 2, "en": "Later", "zh": "以后", "py": "yǐ hòu", "status": "todo"}]},
- "lessons": [{
-  "id": "L01",
-  "texts": [{"id": "L01-T1", "n": 1, "kind": "dialogue", "lines": [{"who": "A", "t": "你好！", "py": "nǐ hǎo", "en": "Hello!", "fr": "Bonjour !"}, {"who": "B", "t": "我会说一点儿。", "py": "wǒ huì shuō yì diǎnr", "en": "I speak a little.", "fr": "Je parle un peu."}]}],
-  "words": [{"id": "L01-w01", "t": "朋友", "py": "péng you", "en": "friend", "fr": "ami"}, {"id": "L01-w02", "t": "哪儿", "py": "nǎr", "en": "where", "fr": "où"}],
-  "exercises": [{"id": "L01-e01", "n": 1, "kind": "qa", "en": "Ask.", "items": [{"t": "你去过吗？", "py": "nǐ qù guo ma"}], "answers": [{"t": "没去过。", "py": "méi qù guo"}]}]
- }]
+ "book": {
+  "lessons": [
+   {
+    "id": "L01",
+    "unit": 1,
+    "n": 1,
+    "en": "Greetings",
+    "zh": "问好",
+    "py": "wèn hǎo",
+    "status": "done"
+   },
+   {
+    "id": "L02",
+    "unit": 1,
+    "n": 2,
+    "en": "Later",
+    "zh": "以后",
+    "py": "yǐ hòu",
+    "status": "todo"
+   }
+  ],
+  "audio": {
+   "tracks": {
+    "1": "tone.mp3"
+   }
+  }
+ },
+ "lessons": [
+  {
+   "id": "L01",
+   "texts": [
+    {
+     "id": "L01-T1",
+     "n": 1,
+     "kind": "dialogue",
+     "lines": [
+      {
+       "who": "A",
+       "t": "你好！",
+       "py": "nǐ hǎo",
+       "en": "Hello!",
+       "fr": "Bonjour !",
+       "clip": [
+        0.4,
+        1.6
+       ]
+      },
+      {
+       "who": "B",
+       "t": "我会说一点儿。",
+       "py": "wǒ huì shuō yì diǎnr",
+       "en": "I speak a little.",
+       "fr": "Je parle un peu.",
+       "clip": [
+        2.4,
+        3.6
+       ]
+      }
+     ],
+     "cd": 1
+    }
+   ],
+   "words": [
+    {
+     "id": "L01-w01",
+     "t": "朋友",
+     "py": "péng you",
+     "en": "friend",
+     "fr": "ami"
+    },
+    {
+     "id": "L01-w02",
+     "t": "哪儿",
+     "py": "nǎr",
+     "en": "where",
+     "fr": "où"
+    }
+   ],
+   "exercises": [
+    {
+     "id": "L01-e01",
+     "n": 1,
+     "kind": "qa",
+     "en": "Ask.",
+     "items": [
+      {
+       "t": "你去过吗？",
+       "py": "nǐ qù guo ma"
+      }
+     ],
+     "answers": [
+      {
+       "t": "没去过。",
+       "py": "méi qù guo"
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }

@@ -3,8 +3,11 @@
 // Fails when: an id is missing or repeated, a Chinese entry has no pinyin, the pinyin has a
 // syllable count that doesn't match the characters (erhua 儿 joins the syllable before it,
 // e.g. 一点儿 = yì diǎnr), a syllable isn't valid pinyin, a word has no English or French
-// meaning, a lesson in the contents is marked done but has no data, or a flag code is unknown.
-import { readFileSync } from 'node:fs';
+// meaning, a lesson in the contents is marked done but has no data, a flag code is unknown,
+// or a recording is wrong: a track file missing next to content.json, a line cut (clip)
+// that isn't [start, end] in seconds, or clips on a text whose CD track has no file.
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, resolve, join } from 'node:path';
 
 const file = process.argv[2];
 if (!file) { console.error('node tools/check-content.mjs <content.json>'); process.exit(1); }
@@ -61,10 +64,26 @@ for (const l of B.lessons || []) {
   if (l.status !== 'done' && lessonIds.has(l.id)) bad.push(`book lesson ${l.id}: has data but is not marked done`);
 }
 
+const tracks = (B.audio && B.audio.tracks) || {};
+const here = dirname(resolve(file));
+for (const [n, f] of Object.entries(tracks)) {
+  if (!/^\d+$/.test(n)) bad.push(`book audio: track "${n}" is not a number`);
+  if (typeof f !== 'string' || !/\.mp3$/.test(f)) bad.push(`book audio: track ${n} should be an .mp3 file`);
+  else if (!existsSync(join(here, f))) bad.push(`book audio: track ${n} file ${f} is missing`);
+}
+const span = c => Array.isArray(c) && c.length === 2 && c.every(v => typeof v === 'number' && v >= 0) && c[0] < c[1];
+
 const FLAGS = /^[A-Z]{2}$/;
 for (const L of C.lessons || []) {
   const w = `lesson ${L.id}`;
-  for (const T of L.texts || []) { id(T, `${w} text`); if (!T.lines?.length) bad.push(`${w} ${T.id}: no lines`); for (const x of T.lines || []) if (!x.en || !x.fr) bad.push(`${w} ${T.id}: "${x.t}" needs en and fr`); }
+  for (const T of L.texts || []) { id(T, `${w} text`); if (!T.lines?.length) bad.push(`${w} ${T.id}: no lines`); for (const x of T.lines || []) if (!x.en || !x.fr) bad.push(`${w} ${T.id}: "${x.t}" needs en and fr`);
+    const clips = (T.lines || []).filter(x => x.clip != null);
+    if (clips.length || T.intro) {
+      if (!tracks[T.cd]) bad.push(`${w} ${T.id}: has clips but CD track ${T.cd} has no file in book.audio.tracks`);
+      clips.forEach(x => { if (!span(x.clip)) bad.push(`${w} ${T.id}: "${x.t}" clip must be [start, end] in seconds`); });
+      for (let i = 1; i < clips.length; i++) if (span(clips[i].clip) && span(clips[i - 1].clip) && clips[i].clip[0] < clips[i - 1].clip[1]) bad.push(`${w} ${T.id}: clips of "${clips[i - 1].t}" and "${clips[i].t}" overlap`);
+      if (T.intro && !span(T.intro)) bad.push(`${w} ${T.id}: intro must be [start, end] in seconds`);
+    } }
   for (const x of [...(L.words || []), ...(L.extraWords || []), ...(L.chars || [])]) {
     id(x, `${w} word`);
     if (!x.en || !x.fr) bad.push(`${w} ${x.id}: "${x.t}" needs en and fr`);

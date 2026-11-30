@@ -185,7 +185,7 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Hong_Kong'}).for
 const HAN=/[㐀-鿿]/;
 
 /* ---------- settings ---------- */
-const DEF={meaning:'en',pinyin:true,showMean:true,colours:true,newPerDay:20,extra:false,rate:.8};
+const DEF={meaning:'en',pinyin:true,showMean:true,colours:true,newPerDay:20,extra:false,rate:.8,book:true};
 const S=()=>Object.assign({},DEF,store.get('cl.settings',{}));
 function setS(k,v){const s=store.get('cl.settings',{});s[k]=v;store.set('cl.settings',s);applyS()}
 function applyS(){const s=S();document.body.classList.toggle('nocol',!s.colours)}
@@ -239,6 +239,42 @@ function voiceWarning(){if(!hasTTS)return '<p class="warn">This device can\'t re
 const sp=(t)=>`<button class="btn icon ghost" data-say="${esc(t)}" aria-label="Listen">🔊</button>`;
 function wireSay(root){root.querySelectorAll('[data-say]').forEach(b=>b.onclick=e=>{e.stopPropagation();speak(b.dataset.say)})}
 
+/* ---------- the book's recordings ---------- */
+// The CD tracks are in the private repo (audio/*.mp3, listed in book.audio.tracks), never in this
+// public one. They are fetched with this device's sync key, kept in the browser's cache for offline
+// use, and each text line plays its own cut of the track (line.clip = [start, end] in seconds).
+const DATA_REPO='Gluminou/chinese-learning-data',ACACHE='cl-audio';
+function syncKey(){try{if(localStorage.getItem('gsync.off.chinese-learning'))return '';return localStorage.getItem('gsync.key.chinese-learning')||localStorage.getItem('gsync.key')||''}catch(e){return ''}}
+const trackFile=n=>{const t=C&&C.book&&C.book.audio&&C.book.audio.tracks;return t?t[n]||null:null};
+const hasClip=(T,x)=>!!(T&&x&&x.clip&&trackFile(T.cd));
+const trackURLs={},trackBufs={};let audioNote='';
+async function trackBlob(f){
+ try{const c=await caches.open(ACACHE),hit=await c.match('/'+f);if(hit)return await hit.blob()}catch(e){}
+ const k=syncKey();if(!k){audioNote='key';return null}
+ try{const r=await fetch(`https://api.github.com/repos/${DATA_REPO}/contents/${f}`,{headers:{Authorization:'Bearer '+k,Accept:'application/vnd.github.raw'}});
+  if(!r.ok){audioNote='http';return null}const b=await r.blob();try{const c=await caches.open(ACACHE);await c.put('/'+f,new Response(b,{headers:{'Content-Type':'audio/mpeg'}}))}catch(e){}return b}
+ catch(e){audioNote='net';return null}}
+async function trackURL(n){const f=trackFile(n);if(!f)return null;if(trackURLs[f])return trackURLs[f];
+ const b=await trackBlob(f);if(!b)return null;return trackURLs[f]=URL.createObjectURL(new Blob([b],{type:'audio/mpeg'}))}
+const player=new Audio();player.preload='auto';let clipEnd=null;
+function stopClip(){if(clipEnd){const f=clipEnd;clipEnd=null;f(true)}try{player.pause()}catch(e){}}
+function playClip(url,[a,b]){stopClip();return new Promise(async res=>{
+ let done=false;const fin=ok=>{if(done)return;done=true;clipEnd=null;try{player.pause()}catch(e){}res(ok)};clipEnd=fin;
+ if(player.src!==url){player.src=url;player.load()}
+ if(player.readyState<1)await new Promise(r=>{player.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,4000)});
+ if(done)return;try{player.currentTime=a}catch(e){}
+ try{await player.play()}catch(e){fin(false);return}
+ const tick=()=>{if(done)return;if(player.currentTime>=b||player.ended)fin(true);else requestAnimationFrame(tick)};requestAnimationFrame(tick);
+ setTimeout(()=>fin(true),(b-a)*1000+3000)})}
+// A text line: the book's recording when there is one (and it's switched on), otherwise the device's voice.
+async function sayLine(T,x){if(S().book&&hasClip(T,x)){const u=await trackURL(T.cd);if(u&&await playClip(u,x.clip))return 'book'}await speak(x.t);return 'voice'}
+// Pitch of a cut of the recording, for the tone trainer.
+async function clipFrames(n,clip){const f=trackFile(n);if(!f)return null;
+ if(!trackBufs[f]){const b=await trackBlob(f);if(!b)return null;const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext;const ctx=new Ctx(1,1,44100);trackBufs[f]=await ctx.decodeAudioData(await b.arrayBuffer())}
+ const ab=trackBufs[f],ch=ab.getChannelData(0),sr=ab.sampleRate,fr=[];for(let t=clip[0];t<clip[1];t+=.025){const i=Math.floor(t*sr);if(i+2048>ch.length)break;fr.push(yin(ch.subarray(i,i+2048),sr))}return fr}
+// without a key nothing of the private repo stays on the device
+if(!syncKey()){try{caches.delete(ACACHE)}catch(e){}}
+
 /* ---------- microphone: the device listens ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let listening=null;
@@ -247,7 +283,7 @@ function listen(){return new Promise((res,rej)=>{if(!SR){rej('none');return}
  r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript)};r.onerror=e=>{failed=e.error||'error'};
  r.onend=()=>{listening=null;if(failed&&!got.length)rej(failed);else res(got)};
  try{r.start();listening=r}catch(e){rej('start')}setTimeout(()=>{try{r.stop()}catch(e){}},10000)})}
-function stopAll(){if(listening)try{listening.stop()}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop()}
+function stopAll(){if(listening)try{listening.stop()}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
 const cleanZh=s=>String(s).replace(/[^㐀-鿿0-9a-z]/gi,'').toLowerCase();
 function lev(a,b){const m=[...a],n=[...b];let p=Array.from({length:n.length+1},(_,i)=>i);for(let i=1;i<=m.length;i++){const c=[i];for(let j=1;j<=n.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(m[i-1]===n[j-1]?0:1));p=c}return p[n.length]}
 function judge(heard,targets){let best=0,said=heard[0]||'',which=0;
@@ -357,12 +393,13 @@ function lessonView(id,tab){const L=lesson(id),m=meta(id),s=S();
 function toggles(el,redraw){const s=S();el.innerHTML=`<div class="row"><button class="btn ${s.pinyin?'on':''}" id="tp">Pinyin</button><button class="btn ${s.showMean!==false?'on':''}" id="tm">Meaning</button><button class="btn ${s.colours?'on':''}" id="tc">Tone colours</button></div>`;
  $('tp').onclick=()=>{setS('pinyin',!S().pinyin);redraw()};$('tm').onclick=()=>{setS('showMean',S().showMean===false);redraw()};$('tc').onclick=()=>{setS('colours',!S().colours);redraw()}}
 function texts(L,el){const s=S();
- el.innerHTML=`<div id="tg"></div>${(L.texts||[]).map(T=>`<div class="card ${s.pinyin?'':'nopy'} ${s.showMean===false?'nomean':''}"><div class="row" style="justify-content:space-between"><h3>Text ${T.n} <span class="pill">page ${T.page}</span></h3><button class="btn" data-play="${T.id}">▶ Play all</button></div>
+ el.innerHTML=`<div id="tg"></div><p class="warn small" id="anote" hidden></p>${(L.texts||[]).map(T=>`<div class="card ${s.pinyin?'':'nopy'} ${s.showMean===false?'nomean':''}"><div class="row" style="justify-content:space-between"><h3>Text ${T.n} <span class="pill">page ${T.page}</span> ${T.lines.some(x=>hasClip(T,x))&&s.book?'<span class="pill">🎧 book recording</span>':''}</h3><button class="btn" data-play="${T.id}">▶ Play all</button></div>
   <div class="lines ${T.kind==='passage'?'passage':''}">${T.lines.map((x,i)=>`<div class="line ${x.who==='B'?'B':''}">${x.who?`<span class="who">${esc(x.who)}</span>`:''}<div class="bub" data-line="${T.id}:${i}">${zh(x.t,x.py)}<div class="mean small">${esc(M(x))}</div></div></div>`).join('')}</div></div>`).join('')}`;
  toggles($('tg'),()=>texts(L,el));
- el.querySelectorAll('[data-line]').forEach(b=>b.onclick=()=>{const [tid,i]=b.dataset.line.split(':');speak(L.texts.find(t=>t.id===tid).lines[+i].t)});
+ const note=src=>{const n=$('anote');if(!n)return;if(src==='voice'&&S().book&&audioNote){n.hidden=false;n.textContent=audioNote==='key'?'The book recording needs this device to be connected with its key. Using the device voice.':audioNote==='net'?'Offline: the book recording isn\'t on this device yet. Using the device voice.':'Couldn\'t open the book recording. Using the device voice.'}};
+ el.querySelectorAll('[data-line]').forEach(b=>b.onclick=async()=>{const [tid,i]=b.dataset.line.split(':');const T=L.texts.find(t=>t.id===tid);note(await sayLine(T,T.lines[+i]))});
  el.querySelectorAll('[data-play]').forEach(b=>b.onclick=async()=>{const T=L.texts.find(t=>t.id===b.dataset.play);let stop=false;leave=()=>{stop=true};
-  for(let i=0;i<T.lines.length&&!stop;i++){const bub=el.querySelector(`[data-line="${T.id}:${i}"]`);bub.classList.add('playing');await speak(T.lines[i].t);bub.classList.remove('playing');await new Promise(r=>setTimeout(r,450))}})}
+  for(let i=0;i<T.lines.length&&!stop;i++){const bub=el.querySelector(`[data-line="${T.id}:${i}"]`);bub.classList.add('playing');note(await sayLine(T,T.lines[i]));bub.classList.remove('playing');await new Promise(r=>setTimeout(r,450))}})}
 function wordList(L,el){const s=S(),db=srs();
  const row=w=>`<div class="word" data-say="${esc(w.t)}"><span class="dot ${wordState(w,db)}" title="${wordState(w,db)==='k'?'reads well':wordState(w,db)?'learning':'new'}"></span>${zh(w.t,w.py)}<span class="tx"><b class="small">${pyHTML(w.py)}</b><div class="mean">${esc(M(w))}</div></span>${w.flag?`<img class="flagsm" alt="" src="https://flagcdn.com/w80/${w.flag.toLowerCase()}.png">`:''}</div>`;
  el.innerHTML=`<div class="words">${L.words.map(row).join('')}</div>
@@ -432,26 +469,31 @@ const SHAPE={1:[5,5],2:[3,5],3:[2,1,4],'3h':[2,1,1],4:[5,1],5:[3,3]};
 function targets(py){const t=syls(py).map(toneOf);const out=t.slice();for(let i=0;i<t.length-1;i++)if(t[i]===3&&t[i+1]===3)out[i]=2;
  return out.map((x,i)=>x===3&&i<out.length-1?'3h':x)}
 function toneItems(L,exId){const e=exId&&exById(L,exId);if(e&&e.kind==='readAloud')return e.items.map(x=>({t:x.t,py:x.py,note:''}));
- return words(L,S().extra).filter(w=>syls(w.py).length>=1).map(w=>({t:w.t,py:w.py,m:M(w)})).concat((L.texts||[]).flatMap(T=>T.lines.filter(x=>syls(x.py).length<=6).map(x=>({t:x.t,py:x.py,m:M(x)}))))}
+ return words(L,S().extra).filter(w=>syls(w.py).length>=1).map(w=>({t:w.t,py:w.py,m:M(w)})).concat((L.texts||[]).flatMap(T=>T.lines.filter(x=>syls(x.py).length<=6).map(x=>({t:x.t,py:x.py,m:M(x),T,x}))))}
 function yin(buf,sr){const W=Math.floor(buf.length/2),maxT=Math.min(W-1,Math.floor(sr/65)),minT=Math.floor(sr/550);
  let rms=0;for(let j=0;j<buf.length;j++)rms+=buf[j]*buf[j];rms=Math.sqrt(rms/buf.length);if(rms<.012)return -1;
  const d=new Float32Array(maxT+1);for(let t=1;t<=maxT;t++){let s=0;for(let j=0;j<W;j++){const x=buf[j]-buf[j+t];s+=x*x}d[t]=s}
  let run=0;const c=new Float32Array(maxT+1);c[0]=1;for(let t=1;t<=maxT;t++){run+=d[t];c[t]=d[t]*t/(run||1)}
  let tau=-1;for(let t=minT;t<=maxT;t++){if(c[t]<.15){while(t+1<=maxT&&c[t+1]<c[t])t++;tau=t;break}}if(tau<0)return -1;
  const a=c[tau-1]||c[tau],b=c[tau],e=c[tau+1]||c[tau],den=2*(2*b-a-e);const tt=den?tau+(e-a)/den:tau;return sr/tt}
-function smooth(f){const out=f.slice();for(let i=2;i<f.length-2;i++){const w=[f[i-2],f[i-1],f[i],f[i+1],f[i+2]].filter(x=>x>0).sort((a,b)=>a-b);if(f[i]>0&&w.length)out[i]=w[Math.floor(w.length/2)]}return out}
+// Octave jumps (creaky voice at the bottom of a 3rd tone, a doubled period): a value that leaps to about
+// twice or half its neighbour is brought back next to it.
+function fixOctaves(f){const out=f.slice();let prev=0,gap=0;for(let i=0;i<out.length;i++){const v=out[i];if(v<=0){gap++;if(gap>4)prev=0;continue}gap=0;
+ if(prev){const r=v/prev;if(r>1.6&&Math.abs(v/2/prev-1)<Math.abs(r-1))out[i]=v/2;else if(r<.62&&Math.abs(v*2/prev-1)<Math.abs(r-1))out[i]=v*2}prev=out[i]}return out}
+function smooth(f){f=fixOctaves(f);const out=f.slice();for(let i=2;i<f.length-2;i++){const w=[f[i-2],f[i-1],f[i],f[i+1],f[i+2]].filter(x=>x>0).sort((a,b)=>a-b);if(f[i]>0&&w.length)out[i]=w[Math.floor(w.length/2)]}return out}
 function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0;header('〰️ Tones',exId?'#lesson/'+id+'/ex':'#lesson/'+id);
  let last=null;
  const draw=()=>{const it=items[i];const tg=targets(it.py);
   view().innerHTML=`<div class="progress">${i+1} / ${items.length}</div><div class="card center">${zh(it.t,it.py,'big')}${it.m?`<div class="mean">${esc(it.m)}</div>`:''}
-   ${tg.some((x,k)=>String(x)!==String(toneOf(syls(it.py)[k])))?`<div class="small muted">Said as: ${syls(it.py).map((s,k)=>tg[k]===2&&toneOf(s)===3?`<b>${esc(bare(s).replace(/[aeiouü]/,ch=>({a:'á',e:'é',i:'í',o:'ó',u:'ú','ü':'ǘ'})[ch]))}</b>`:esc(s)).join(' ')}</div>`:''}
+   ${tg.some((x,k)=>(x==='3h'?3:x)!==toneOf(syls(it.py)[k]))?`<div class="small muted">Said as: ${syls(it.py).map((s,k)=>tg[k]===2&&toneOf(s)===3?`<b>${esc(bare(s).replace(/[aeiouü]/,ch=>({a:'á',e:'é',i:'í',o:'ó',u:'ú','ü':'ǘ'})[ch]))}</b>`:esc(s)).join(' ')}</div>`:''}
    <canvas class="pitch" id="cv" width="680" height="400"></canvas>
-   <div class="legend"><span><i style="background:var(--line)"></i>tone shape</span><span><i style="background:var(--accent)"></i>your voice</span></div>
+   <div class="legend"><span><i style="background:var(--line)"></i>tone shape</span>${it.T&&hasClip(it.T,it.x)&&S().book?'<span><i style="background:var(--t4)"></i>the book\'s voice</span>':''}<span><i style="background:var(--accent)"></i>your voice</span></div>
    <div class="verdict" id="vd"></div>
-   <div class="row" style="justify-content:center">${sp(it.t)}<button class="mic" id="rec" aria-label="Record">🎤</button><button class="btn" id="play" ${last?'':'hidden'}>▶ Me</button></div>
+   <div class="row" style="justify-content:center"><button class="btn icon ghost" id="model" aria-label="Listen">🔊</button><button class="mic" id="rec" aria-label="Record">🎤</button><button class="btn" id="play" ${last?'':'hidden'}>▶ Me</button></div>
    <div class="row" style="justify-content:center"><button class="btn" id="prev" ${i?'':'disabled'}>‹ Previous</button><button class="btn main" id="nxt">${i<items.length-1?'Next ›':'Finish'}</button></div>
    <p class="muted small" style="margin:0">Listen 🔊, then tap 🎤 and say it once. The grey bands are the tone shapes; your pitch is drawn on top. The tone under each syllable is the app's estimate.</p></div>`;
-  wireSay(view());plot(it,null);
+  wireSay(view());plot(it,null);$('model').onclick=()=>it.T?sayLine(it.T,it.x):speak(it.t);
+  if(it.T&&hasClip(it.T,it.x)&&S().book&&!it.model)clipFrames(it.T.cd,it.x.clip).then(fr=>{if(!fr)return;const r=analyse(it,fr);if(r){it.model=r.lv;if(items[i]===it&&!$('rec').classList.contains('rec'))plot(it,null)}}).catch(()=>{});
   $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else go('#lesson/'+id)};$('prev').onclick=()=>{i--;last=null;draw()};
   $('play').onclick=()=>{if(last)new Audio(last).play()}};
  async function record(it){stopAll();const b=$('rec');let stream;
@@ -483,6 +525,8 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
  for(let k=0;k<n;k++){const sh=SHAPE[tg[k]]||SHAPE[5],x0=pad+k*(W-2*pad)/n+10,x1=pad+(k+1)*(W-2*pad)/n-10;g.strokeStyle=css('--line');g.lineWidth=18;g.beginPath();
   sh.forEach((l,j)=>{const x=x0+(x1-x0)*j/(sh.length-1);j?g.lineTo(x,y(l)):g.moveTo(x,y(l))});g.stroke();
   g.fillStyle=css('--muted');g.font='600 22px system-ui';g.textAlign='center';g.fillText(syls(it.py)[k],(x0+x1)/2,H-4)}
+ if(it.model&&it.model.length>1){g.strokeStyle=css('--t4');g.globalAlpha=.75;g.lineWidth=4;g.setLineDash([10,8]);g.beginPath();let pen=false;const N=it.model.length;
+  it.model.forEach((l,j)=>{const x=pad+j/(N-1)*(W-2*pad);if(l==null){pen=false;return}pen?g.lineTo(x,y(l)):g.moveTo(x,y(l));pen=true});g.stroke();g.setLineDash([]);g.globalAlpha=1}
  let lv=null;if(res)lv=res.lv;else if(fr&&fr.length){const f=smooth(fr),v=f.filter(x=>x>0).sort((a,b)=>a-b);if(v.length){const med=v[Math.floor(v.length/2)];lv=f.map(x=>x>0?Math.max(.6,Math.min(5.4,3+4*Math.log2(x/med))):null);const a=lv.findIndex(x=>x!=null);lv=lv.slice(Math.max(0,a))}}
  if(lv&&lv.length>1){g.strokeStyle=css('--accent');g.lineWidth=5;g.beginPath();let pen=false;const N=res?lv.length:Math.max(lv.length,140);
   lv.forEach((l,j)=>{const x=pad+j/(N-1)*(W-2*pad);if(l==null){pen=false;return}pen?g.lineTo(x,y(l)):g.moveTo(x,y(l));pen=true});g.stroke()}
@@ -564,10 +608,11 @@ function settings(){header('Settings','');const s=S();
   <label class="set">Tone colours <input type="checkbox" id="co" ${s.colours?'checked':''}></label>
   <label class="set">New cards a day <select id="np">${[10,20,30,50].map(n=>`<option ${n===s.newPerDay?'selected':''}>${n}</option>`).join('')}</select></label>
   <label class="set">Extra words in reviews <input type="checkbox" id="xw" ${s.extra?'checked':''}></label>
-  <label class="set">Reading speed <select id="rt">${[[.6,'Slow'],[.8,'Normal'],[1,'Natural']].map(([v,l])=>`<option value="${v}" ${v===s.rate?'selected':''}>${l}</option>`).join('')}</select></label></div>
+  <label class="set">Use the book's recordings when there are some <input type="checkbox" id="bk" ${s.book?'checked':''}></label>
+  <label class="set">Reading speed (device voice) <select id="rt">${[[.6,'Slow'],[.8,'Normal'],[1,'Natural']].map(([v,l])=>`<option value="${v}" ${v===s.rate?'selected':''}>${l}</option>`).join('')}</select></label></div>
   <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<div id="vl"></div><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>`;
  $('ml').value=s.meaning;$('ml').onchange=e=>setS('meaning',e.target.value);$('py').onchange=e=>setS('pinyin',e.target.checked);$('co').onchange=e=>setS('colours',e.target.checked);
- $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);
+ $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);
  const vl=()=>{const l=zhVoices(),cur=voice();$('vl').innerHTML=l.length?l.map((v,k)=>`<div class="row" style="justify-content:space-between"><label><input type="radio" name="v" value="${k}" ${cur&&cur.voiceURI===v.voiceURI?'checked':''}> ${esc(v.name)}</label><button class="btn icon ghost" data-try="${k}">🔊</button></div>`).join(''):'<p class="muted small" style="margin:0">No Mandarin voice found yet.</p>';
   $('vl').querySelectorAll('input[name=v]').forEach(r=>r.onchange=()=>{localStorage.setItem(VKEY,l[+r.value].voiceURI)});
   $('vl').querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>speak('你好，我会说一点儿汉语。',null,l[+b.dataset.try]))};vl();if(hasTTS)speechSynthesis.addEventListener('voiceschanged',vl)}
@@ -576,9 +621,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.0.0";
+const APP_RELEASE="1.1.0";
 const APP_DATE="2026-11-30";
-const APP_VERSION="202611300744";
+const APP_VERSION="202611300802";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
