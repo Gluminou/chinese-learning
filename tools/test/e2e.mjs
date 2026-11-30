@@ -50,6 +50,12 @@ const after = await page.evaluate(() => ({ paused: player.paused, t: player.curr
 if (!after.paused || after.t > 3.9) problems.push(`the clip should stop at its end: ${JSON.stringify(after)}`);
 const cached = await page.evaluate(async () => !!(await (await caches.open('cl-audio')).match('/tone.mp3')));
 if (!cached) problems.push('the recording should be kept in the cache for offline use');
+// a listening exercise: the right cut plays, the right choice counts
+await open('#ex/L01/L01-e02', 'Listen'); await page.waitForTimeout(900);
+const pt = await page.evaluate(() => player.currentTime);
+if (pt < 0.4 || pt > 1.7) problems.push(`listening exercise item 1 should play 0.4 to 1.6 s, at ${pt}`);
+await page.evaluate(() => document.querySelector('[data-k="1"]').click()); await page.waitForTimeout(200);
+if (!(await page.evaluate(() => document.querySelector('[data-k="1"]').classList.contains('ok')))) problems.push('listening exercise: the right answer is not marked right');
 await page.evaluate(() => localStorage.removeItem('gsync.key.chinese-learning'));
 await page.reload(); await page.waitForTimeout(400);
 await open('#lesson/L01/words', 'friend');

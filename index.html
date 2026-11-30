@@ -536,7 +536,7 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
 
 /* ---------- exercises ---------- */
 const KIND={flags:'Flags',qa:'Speaking',tonePairs:'Listening',questions:'Speaking · Book 1 check',listenGrid:'Listening',readAloud:'Tones',dialoguePattern:'Speaking',chars:'Writing',match:'Matching',listenChoice:'Listening',dialogue:'Role-play',substitution:'Speaking'};
-const NEEDS=e=>e.needs==='audio'||e.needs==='script';
+const NEEDS=e=>e.needs==='audio'||e.needs==='script'||(e.clips&&!trackFile(e.cd));
 function exList(L,el){const done=store.get('cl.ex',{});
  el.innerHTML=`<div class="exlist">${(L.exercises||[]).map(e=>{const d=done[e.id];return `<button class="ex ${NEEDS(e)?'off':''}" data-ex="${e.id}"><span class="n">${e.n}</span><span class="tx"><b>${esc(M(e))}</b><div class="muted small">${KIND[e.kind]||e.kind} · page ${e.page}${NEEDS(e)?' · needs the recording':''}${d?` · best ${d.best}`:''}</div></span><span>›</span></button>`}).join('')}</div>`;
  el.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>go('#ex/'+L.id+'/'+b.dataset.ex))}
@@ -547,6 +547,7 @@ function exercise(id,exId){const L=lesson(id),e=exById(L,exId);if(!e){lessonView
  if(e.kind==='chars'){writing(id,e.id);return}
  if(NEEDS(e))return view().innerHTML=`<div class="card"><h3>${esc(M(e))}</h3><p style="margin:0">This one plays a recording from the book's CD (track ${e.cd}). Send Claude photos of the listening scripts (book page 154 onwards) and the app will read them out, so you can do it here.</p></div>`;
  if(e.kind==='flags')return flagQuiz(L,e);
+ if(e.kind==='tonePairs'&&e.clips&&e.key)return pairEx(L,e);
  if(e.kind==='match')return matchEx(L,e);
  const steps=drillSteps(L,e);if(steps)return drill(L,e,steps)}
 function flagPool(L,e){if(e.items)return e.items;const [a,b]=String(e.ref||'').replace('extraWords:','').split('..');const x=L.extraWords||[];const i=x.findIndex(w=>w.id===a),j=x.findIndex(w=>w.id===b);return x.slice(i,j+1)}
@@ -558,6 +559,22 @@ function flagQuiz(L,e){const pool=flagPool(L,e);const items=shuffle(pool);let i=
    view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(opts[+x.dataset.k]===it)x.classList.add('ok')});if(!right)b.classList.add('no');
    speak(it.t);$('fb').innerHTML=`<div class="row" style="justify-content:center"><span class="mean">${esc(M(it))}</span>${sp(it.t)}<button class="btn main" id="nx">Next ›</button></div>`;wireSay($('fb'));$('nx').onclick=()=>{i++;draw()}})};
  const end=()=>{saveEx(e.id,`${ok}/${items.length}`);endCard(ok,items.length,()=>flagQuiz(L,e),'#lesson/'+L.id+'/ex',e.then?`<p class="muted" style="margin:0">${esc(M(e.then))} ${zh(e.then.example.t,e.then.example.py)}</p>`:'')};draw()}
+// Listen and choose: the book's recording plays one of two words; you pick its pinyin.
+function pairEx(L,e){let i=0,ok=0;const back='#lesson/'+L.id+'/ex';
+ const sylsOf=w=>w.match(/(zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?[aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]+(ng|n(?![aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ])|r(?![aeiouüāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]))?/g)||[w];
+ const coloured=w=>sylsOf(w).map(x=>`<span class="t${toneOf(x)}">${esc(x)}</span>`).join('');
+ const play=async()=>{const u=await trackURL(e.cd);if(!u){$('pfb').innerHTML='<span class="warn">The recording needs this device to be connected with its key (and online the first time).</span>';return}playClip(u,e.clips[i])};
+ const draw=()=>{if(i>=e.items.length){saveEx(e.id,`${ok}/${e.items.length}`);return endCard(ok,e.items.length,()=>pairEx(L,e),back)}
+  view().innerHTML=`<div class="progress">${i+1} / ${e.items.length} · ${esc(M(e))}</div><div class="card center">
+   <button class="btn big" id="pl">🔊 Listen</button>
+   <div class="choices">${e.items[i].map((w,k)=>`<button class="choice" data-k="${k}" style="font-size:26px">${coloured(w)}</button>`).join('')}</div><div id="pfb"></div></div>`;
+  $('pl').onclick=play;play();
+  view().querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,right=k===e.key[i];if(right)ok++;beep(right);
+   view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(+x.dataset.k===e.key[i])x.classList.add('ok')});if(!right)b.classList.add('no');
+   const w=e.items[i][e.key[i]],t=sylsOf(w).map(toneOf);
+   $('pfb').innerHTML=`<p class="muted small" style="margin:0">${t.length===2&&t[0]===3&&t[1]===3?'Two 3rd tones: the first is said as a 2nd tone (page 3). ':''}Tones: ${t.map(x=>x===5?'neutral':x).join(' + ')}</p><div class="row" style="justify-content:center"><button class="btn" id="rp">🔊 Again</button><button class="btn main" id="nx">Next ›</button></div>`;
+   $('rp').onclick=play;$('nx').onclick=()=>{i++;draw()}})};
+ draw()}
 function endCard(ok,n,again,back,extra){beep(ok/n>=.8);
  view().innerHTML=`<div class="card center"><div class="score">${ok} / ${n}</div><h2>${ok/n>=.8?'Well done':'Keep at it'}</h2>${extra||''}<div class="row" style="justify-content:center"><button class="btn main" id="ag">Again</button><button class="btn" id="dn">Done</button></div></div>`;
  $('ag').onclick=again;$('dn').onclick=()=>go(back)}
@@ -621,9 +638,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.1.0";
+const APP_RELEASE="1.2.0";
 const APP_DATE="2026-11-30";
-const APP_VERSION="202611300802";
+const APP_VERSION="202611300812";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

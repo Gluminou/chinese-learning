@@ -33,6 +33,8 @@ expect('track file missing', mut(c => c.book.audio.tracks['1'] = 'nope.mp3'), fa
 expect('clip not [start, end]', mut(c => c.lessons[0].texts[0].lines[0].clip = [2, 1]), false, 'clip must be');
 expect('clips overlap', mut(c => c.lessons[0].texts[0].lines[1].clip = [1.0, 3.6]), false, 'overlap');
 expect('clips without a track file', mut(c => c.lessons[0].texts[0].cd = 7), false, 'has no file');
+expect('listening exercise: a clip missing', mut(c => c.lessons[0].exercises[1].clips.pop()), false, 'one clip per item');
+expect('listening exercise: answer out of range', mut(c => c.lessons[0].exercises[1].key = [1, 2]), false, 'not one of its choices');
 
 if (failed) { console.error(`\n${failed} test(s) failed`); process.exit(1); }
 console.log('\nContent checker: all tests pass.');

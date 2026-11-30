@@ -90,7 +90,19 @@ for (const L of C.lessons || []) {
     if (x.flag && !FLAGS.test(x.flag)) bad.push(`${w} ${x.id}: bad flag "${x.flag}"`);
   }
   for (const x of L.notes || []) id(x, `${w} note`);
-  for (const e of L.exercises || []) { id(e, `${w} exercise`); if (!e.kind || !e.en) bad.push(`${w} ${e.id}: needs kind and en`); }
+  for (const e of L.exercises || []) {
+    id(e, `${w} exercise`); if (!e.kind || !e.en) bad.push(`${w} ${e.id}: needs kind and en`);
+    // a listening exercise played from the CD: one clip per item, on a track that has a file
+    if (e.clips) {
+      if (!tracks[e.cd]) bad.push(`${w} ${e.id}: has clips but CD track ${e.cd} has no file in book.audio.tracks`);
+      if (!Array.isArray(e.clips) || !Array.isArray(e.items) || e.clips.length !== e.items.length) bad.push(`${w} ${e.id}: needs one clip per item`);
+      (e.clips || []).forEach((c, i) => { if (!span(c)) bad.push(`${w} ${e.id}: clip ${i + 1} must be [start, end] in seconds`); });
+    }
+    if (e.key) {
+      if (!Array.isArray(e.key) || !Array.isArray(e.items) || e.key.length !== e.items.length) bad.push(`${w} ${e.id}: needs one answer per item in key`);
+      else e.key.forEach((k, i) => { if (!Number.isInteger(k) || k < 0 || !Array.isArray(e.items[i]) || k >= e.items[i].length) bad.push(`${w} ${e.id}: answer ${i + 1} is not one of its choices`); });
+    }
+  }
 }
 walk(C, 'content');
 

@@ -95,6 +95,37 @@
        "py": "méi qù guo"
       }
      ]
+    },
+    {
+     "id": "L01-e02",
+     "n": 2,
+     "kind": "tonePairs",
+     "en": "Listen and tick the right pinyin.",
+     "cd": 1,
+     "items": [
+      [
+       "mā",
+       "mà"
+      ],
+      [
+       "hǎo",
+       "hào"
+      ]
+     ],
+     "clips": [
+      [
+       0.4,
+       1.6
+      ],
+      [
+       2.4,
+       3.6
+      ]
+     ],
+     "key": [
+      1,
+      0
+     ]
     }
    ]
   }
