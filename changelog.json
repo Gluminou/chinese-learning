@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.8.2",
+    "date": "2026-12-01",
+    "notes": [
+      "Saying a word: “Speak now” shows when the microphone really records (it opens a moment after the tap)",
+      "A word said before that, or quietly, is no longer “I heard nothing” when the words were recognised: it counts for the words, and says the tones weren't checked",
+      "Quieter voices are picked up for the tones"
+    ]
+  },
+  {
     "version": "1.8.1",
     "date": "2026-12-01",
     "notes": [

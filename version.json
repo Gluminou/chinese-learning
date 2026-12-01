@@ -1,9 +1,10 @@
 {
-  "v": "202612011531",
-  "version": "1.8.1",
+  "v": "202612011534",
+  "version": "1.8.2",
   "date": "2026-12-01",
   "notes": [
-    "After saying a word, everything fits on one screen: the answer replaces the question, one line of results (words, each syllable's tone), one row of buttons (🔊 the word, ▶ you, 🎤 again, 〰️ your pitch), then Next and the grades",
-    "The device only switches to tones-only checking after two failed takes in a row (leaving a card mid-take no longer triggers it)"
+    "Saying a word: “Speak now” shows when the microphone really records (it opens a moment after the tap)",
+    "A word said before that, or quietly, is no longer “I heard nothing” when the words were recognised: it counts for the words, and says the tones weren't checked",
+    "Quieter voices are picked up for the tones"
   ]
 }

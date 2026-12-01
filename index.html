@@ -601,7 +601,7 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
     ${j&&j.score<.8?diffView(w,j.said):''}<div class="verdict" id="vd"></div>
     <div id="vpb" hidden><canvas class="pitch" id="cv" width="680" height="360"></canvas></div>`;
    plot(itp,noRec?null:rec.fr,v);$('vd').insertAdjacentHTML('afterbegin',wordsChip);
-   if(noRec)$('vd').insertAdjacentHTML('beforeend',`<span class="muted">tones not checked</span>`);
+   if(noRec)$('vd').insertAdjacentHTML('beforeend',`<span class="muted">${rec.err==='too early'?'tones not checked: wait for “Speak now”':'tones not checked'}</span>`);
    // one row: 🔊 the word · ▶ you · 🎤 again · 〰️ pitch
    const row=$('vrow');row.querySelectorAll('.vx').forEach(x=>x.remove());$('vmic').classList.add('sm');
    row.insertAdjacentHTML('afterbegin',`<button class="btn icon ghost vx" data-say="${esc(w.t)}" aria-label="Listen">🔊</button>${lastBlob?'<button class="btn icon ghost vx" id="vmeb" aria-label="Play me">▶</button>':''}`);
@@ -610,11 +610,15 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    const pg=$('vpg');if(pg)pg.onclick=()=>{$('vpb').hidden=!$('vpb').hidden;pg.classList.toggle('on',!$('vpb').hidden)};
    $('vmsg').innerHTML='<span class="muted">🔊 the word · ▶ you · 🎤 again</span>';attempts($('vme'),it.w.id,rec.blob,true);const vf=$('vfoot');if(vf)vf.remove();
    result(gradeNow(),pass?(takes===1?ok:'<span class="okc" style="font-weight:700">✓ Got it on a later try</span>'):no(bad?(bad===1?'One tone off':'Tones off'):'Not the right word'),true)};
-  async function take(){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">Listening…</span>';
-   const P=voiceTake({words:true,maxMs:2500+n*700});b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
+  // The recording starts a moment after the tap (the phone opens the microphone): "Speak now" shows
+  // when it really listens. A word said before that is still checked for the words, not the tones.
+  async function take(){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">One moment…</span>';
+   const P=voiceTake({words:true,maxMs:2500+n*700,onStart:()=>{$('vmsg').innerHTML='<b class="okc">Speak now</b>'}});b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
    if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=take;
    if(rec.err&&!(sr&&sr.heard&&sr.heard.length)){$('vmsg').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice for the tones.</span>':''}`;return}
-   if(!rec.err&&!rec.fr.some(f=>f>0)){$('vmsg').innerHTML=`<span class="warn">${micError('no-speech')}</span>`;return}
+   const heardWords=!!(sr&&sr.heard&&sr.heard.length&&cleanZh(sr.heard[0]));
+   if(!rec.err&&!rec.fr.some(f=>f>0)){if(!heardWords){$('vmsg').innerHTML=`<span class="warn">${micError('no-speech')}</span>`;return}
+    rec.err='too early';rec.blob=null} // words heard, but before the recording started: words only
    takes++;if(rec.blob)await VDB.add(it.w.id,rec.blob);after(sr,rec)}
   $('vmic').onclick=take;
   }
@@ -654,7 +658,7 @@ function targets(py){const t=syls(py).map(toneOf);const out=t.slice();for(let i=
 function toneItems(L,exId){const e=exId&&exById(L,exId);if(e&&e.kind==='readAloud')return e.items.map(x=>({t:x.t,py:x.py,note:''}));
  return words(L,S().extra).filter(w=>syls(w.py).length>=1).map(w=>({t:w.t,py:w.py,m:M(w)})).concat((L.texts||[]).flatMap(T=>T.lines.filter(x=>syls(x.py).length<=6).map(x=>({t:x.t,py:x.py,m:M(x),T,x}))))}
 function yin(buf,sr){const W=Math.floor(buf.length/2),maxT=Math.min(W-1,Math.floor(sr/65)),minT=Math.floor(sr/550);
- let rms=0;for(let j=0;j<buf.length;j++)rms+=buf[j]*buf[j];rms=Math.sqrt(rms/buf.length);if(rms<.012)return -1;
+ let rms=0;for(let j=0;j<buf.length;j++)rms+=buf[j]*buf[j];rms=Math.sqrt(rms/buf.length);if(rms<.006)return -1;
  const d=new Float32Array(maxT+1);for(let t=1;t<=maxT;t++){let s=0;for(let j=0;j<W;j++){const x=buf[j]-buf[j+t];s+=x*x}d[t]=s}
  let run=0;const c=new Float32Array(maxT+1);c[0]=1;for(let t=1;t<=maxT;t++){run+=d[t];c[t]=d[t]*t/(run||1)}
  let tau=-1;for(let t=minT;t<=maxT;t++){if(c[t]<.15){while(t+1<=maxT&&c[t+1]<c[t])t++;tau=t;break}}if(tau<0)return -1;
@@ -724,7 +728,7 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
 // Both start inside the tap. If this device can't do both at once (recognition interrupted while the
 // recording worked), it is remembered and later takes record only.
 let comboBad=(()=>{try{return localStorage.getItem('cl-local.nocombo')==='1'}catch(e){return false}})();
-function voiceTake({words=true,maxMs=4500,gap=28,onFrame}={}){
+function voiceTake({words=true,maxMs=4500,gap=28,onFrame,onStart}={}){
  stopAll();const useSR=words&&!!SR&&!srBroken&&!comboBad;
  const srP=useSR?listen(true,maxMs+500).then(h=>({heard:h}),e=>({err:String(e)})):Promise.resolve(null);
  const recP=(async()=>{let stream;
@@ -736,7 +740,7 @@ function voiceTake({words=true,maxMs=4500,gap=28,onFrame}={}){
   const ctx=new(window.AudioContext||window.webkitAudioContext)();try{await ctx.resume()}catch(e){}
   const an=ctx.createAnalyser();an.fftSize=2048;ctx.createMediaStreamSource(stream).connect(an);const buf=new Float32Array(an.fftSize),fr=[];
   let mr=null;const chunks=[];if(window.MediaRecorder)try{mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start()}catch(e){mr=null}
-  const t0=performance.now();let quiet=0,heard=false;
+  const t0=performance.now();let quiet=0,heard=false;if(onStart)try{onStart()}catch(e){}
   return new Promise(res=>{let stopped=false;
    const stop=()=>{if(stopped)return;stopped=true;clearInterval(tick);recStop=null;softStopListening();
     const fin=blob=>{stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}res({fr,blob})};
@@ -951,9 +955,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.8.1";
+const APP_RELEASE="1.8.2";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612011531";
+const APP_VERSION="202612011534";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
