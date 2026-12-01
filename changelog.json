@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.8.1",
+    "date": "2026-12-01",
+    "notes": [
+      "After saying a word, everything fits on one screen: the answer replaces the question, one line of results (words, each syllable's tone), one row of buttons (🔊 the word, ▶ you, 🎤 again, 〰️ your pitch), then Next and the grades",
+      "The device only switches to tones-only checking after two failed takes in a row (leaving a card mid-take no longer triggers it)"
+    ]
+  },
+  {
     "version": "1.8.0",
     "date": "2026-12-01",
     "notes": [

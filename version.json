@@ -1,12 +1,9 @@
 {
-  "v": "202612011522",
-  "version": "1.8.0",
+  "v": "202612011531",
+  "version": "1.8.1",
   "date": "2026-12-01",
   "notes": [
-    "Reviews simplified to three cards per word: Chinese (say it, or pick the meaning), English (say it in Chinese, or pick the characters), Listen (hear it, pick the meaning)",
-    "Saying and picking take turns; 🔇 Can't speak now switches to picking for the session",
-    "Repeat cards removed",
-    "After saying it: the answer, ✓ for the words, one chip per syllable (said 2, want 3), ▶ Me; the pitch graph only on request",
-    "Microphone: if it can't record while recognising words, the take keeps the words and later takes record for the tones; clearer messages; Settings shows how this device checks your speaking"
+    "After saying a word, everything fits on one screen: the answer replaces the question, one line of results (words, each syllable's tone), one row of buttons (🔊 the word, ▶ you, 🎤 again, 〰️ your pitch), then Next and the grades",
+    "The device only switches to tones-only checking after two failed takes in a row (leaving a card mid-take no longer triggers it)"
   ]
 }
