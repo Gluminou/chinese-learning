@@ -245,7 +245,7 @@ let ttsUnlocked=false;
 // iPhone: the device voice follows the silent switch, the book's recordings don't. The page leaves the
 // audio session alone: forcing it to 'playback' (1.4.2) stopped the microphone from working.
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function unlockAudio(){if(ttsUnlocked)return;ttsUnlocked=true;
+function unlockAudio(ev){if(ttsUnlocked)return;if(ev&&ev.target&&ev.target.closest&&ev.target.closest('.mic'))return;ttsUnlocked=true;
  try{if(hasTTS){loadVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='zh-CN';speechSynthesis.speak(u)}}catch(e){}
  try{if(typeof player!=='undefined'&&!player.src){player.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';player.muted=true;const p=player.play();if(p)p.then(()=>{player.pause();player.muted=false}).catch(()=>{player.muted=false})}}catch(e){}}
 ['pointerdown','touchend','click','keydown'].forEach(ev=>window.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
@@ -317,10 +317,10 @@ if(!syncKey()){try{caches.delete(ACACHE)}catch(e){}}
 /* ---------- microphone: the device listens ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let listening=null;
-// Speech recognition on iPhone can hang (no result, no end) or fail after audio has played. So: audio is
-// stopped first and given a moment to let go of the microphone; listening stops after 7 s; if the
-// engine still hasn't answered after 10 s it's aborted, and recognition is left aside for this visit
-// (the speaking blocks then record you instead).
+// Speech recognition on iPhone can hang (no result, no end) or be interrupted ("aborted"). So:
+// listening starts inside the tap itself (iPhone aborts it when it starts a moment later, or when a
+// sound starts at the same time); it stops after 7 s; if the engine still hasn't answered after 10 s
+// it's aborted and recognition is left aside for this visit (the speaking blocks then record you).
 let srBroken=false;
 const SR_BREAKS=['timeout','audio-capture','service-not-allowed','start','network'];
 function listen(){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');return}
@@ -330,9 +330,9 @@ function listen(){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');r
  r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript);if(got.length)try{r.stop()}catch(e){}};
  r.onerror=e=>{failed=e.error||'error'};
  r.onend=()=>{if(failed&&!got.length)end(false,failed);else end(true,got)};
- setTimeout(()=>{if(settled)return;try{r.start();listening=r}catch(e){end(false,'start');return}
-  w1=setTimeout(()=>{try{r.stop()}catch(e){}},7000);
-  w2=setTimeout(()=>{try{r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},10000)},250)})}
+ try{r.start();listening=r}catch(e){end(false,'start');return}
+ w1=setTimeout(()=>{try{r.stop()}catch(e){}},7000);
+ w2=setTimeout(()=>{try{r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},10000)})}
 function stopListening(){if(listening){const r=listening;listening=null;try{r.abort()}catch(e){}}}
 function stopAll(){stopListening();if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
 const cleanZh=s=>String(s).replace(/[^㐀-鿿0-9a-z]/gi,'').toLowerCase();
@@ -355,7 +355,7 @@ function diffView(x,said){const tc=[...String(x.t)].filter(c=>HAN.test(c)),hc=[.
 function judge(heard,targets){let best=0,said=heard[0]||'',which=0;
  targets.forEach((t,ti)=>{const tc=cleanZh(t);for(const h of heard){const c=cleanZh(h);if(!c)continue;let s=c===tc?1:1-lev(c,tc)/Math.max([...c].length,[...tc].length);if(c.includes(tc)&&tc.length>1)s=Math.max(s,.95);if(s>best){best=s;said=h;which=ti}}});
  return{score:best,said,which}}
-const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
+const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='aborted'?'Listening was interrupted, often by a sound still playing. Tap 🎤 again.':e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
 const canRecord=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
 let recStop=null;
 async function recordClip(ms=4000){const st=await navigator.mediaDevices.getUserMedia({audio:true});const mr=new MediaRecorder(st),ch=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};
@@ -810,9 +810,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.5.0";
+const APP_RELEASE="1.5.1";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612010725";
+const APP_VERSION="202612011357";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

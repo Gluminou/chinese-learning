@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.5.1",
+    "date": "2026-12-01",
+    "notes": [
+      "Speaking on iPhone: listening now starts inside the tap itself (iPhone interrupted it when it started a moment later), and a first tap on 🎤 no longer starts a silent sound that cut listening off",
+      "If listening is still interrupted, the app asks you to tap 🎤 again instead of giving up"
+    ]
+  },
+  {
     "version": "1.5.0",
     "date": "2026-12-01",
     "notes": [
