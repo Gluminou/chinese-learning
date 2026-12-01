@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.4.1",
+    "date": "2026-12-01",
+    "notes": [
+      "Fix: the Mandarin voice on phones. Speech now starts right inside your tap (iPhones block it otherwise), and a phone with only a Taiwan Mandarin voice uses it instead of staying silent.",
+      "Settings: a Test button and the list of Chinese voices this device has."
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-01",
     "notes": [

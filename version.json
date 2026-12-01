@@ -1,10 +1,9 @@
 {
-  "v": "202612010611",
-  "version": "1.4.0",
+  "v": "202612010645",
+  "version": "1.4.1",
   "date": "2026-12-01",
   "notes": [
-    "Lessons 2 and 3: four texts with the book's recordings, 58 new words, notes and all 29 exercises.",
-    "New exercises: pictures and meanings to name, answer-back and sentence-changing drills, add the tone marks, a listening bingo, listen and match.",
-    "The class activities show what the book asks, with a role-play of the text to practise them."
+    "Fix: the Mandarin voice on phones. Speech now starts right inside your tap (iPhones block it otherwise), and a phone with only a Taiwan Mandarin voice uses it instead of staying silent.",
+    "Settings: a Test button and the list of Chinese voices this device has."
   ]
 }
