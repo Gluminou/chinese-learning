@@ -66,6 +66,7 @@ main{display:flex;flex-direction:column;gap:14px}
 ruby{ruby-position:over}
 rt{font-family:var(--body);font-size:.42em;letter-spacing:0;color:var(--muted);font-weight:500}
 .nopy rt{display:none}
+.nopy .showpy rt{display:revert}
 .t1{color:var(--t1)}.t2{color:var(--t2)}.t3{color:var(--t3)}.t4{color:var(--t4)}.t5{color:var(--t5)}
 .nocol .t1,.nocol .t2,.nocol .t3,.nocol .t4,.nocol .t5{color:inherit}
 .nocol rt{color:var(--muted)}
@@ -396,7 +397,7 @@ function toggles(el,redraw){const s=S();el.innerHTML=`<div class="row"><button c
  $('tp').onclick=()=>{setS('pinyin',!S().pinyin);redraw()};$('tm').onclick=()=>{setS('showMean',S().showMean===false);redraw()};$('tc').onclick=()=>{setS('colours',!S().colours);redraw()}}
 function texts(L,el){const s=S();
  el.innerHTML=`<div id="tg"></div><p class="warn small" id="anote" hidden></p>${(L.texts||[]).map(T=>`<div class="card ${s.pinyin?'':'nopy'} ${s.showMean===false?'nomean':''}"><div class="row" style="justify-content:space-between"><h3>Text ${T.n} <span class="pill">page ${T.page}</span> ${T.lines.some(x=>hasClip(T,x))&&s.book?'<span class="pill">🎧 book recording</span>':''}</h3><button class="btn" data-play="${T.id}">▶ Play all</button></div>
-  <div class="lines ${T.kind==='passage'?'passage':''}">${T.lines.map((x,i)=>`<div class="line ${x.who==='B'?'B':''}">${x.who?`<span class="who">${esc(x.who)}</span>`:''}<div class="bub" data-line="${T.id}:${i}">${zh(x.t,x.py)}<div class="mean small">${esc(M(x))}</div></div></div>`).join('')}</div></div>`).join('')}`;
+  <div class="lines ${T.kind==='passage'?'passage':''}">${T.lines.map((x,i)=>`${x.part&&(i===0||T.lines[i-1].part!==x.part)?`<div class="pill" style="align-self:flex-start">${'①②③④⑤'[x.part-1]||x.part}</div>`:''}<div class="line ${x.who==='B'?'B':''}">${x.who?`<span class="who">${esc(x.who)}</span>`:''}<div class="bub" data-line="${T.id}:${i}">${zh(x.t,x.py)}<div class="mean small">${esc(M(x))}</div></div></div>`).join('')}</div></div>`).join('')}`;
  toggles($('tg'),()=>texts(L,el));
  const note=src=>{const n=$('anote');if(!n)return;if(src==='voice'&&S().book&&audioNote){n.hidden=false;n.textContent=audioNote==='key'?'The book recording needs this device to be connected with its key. Using the device voice.':audioNote==='net'?'Offline: the book recording isn\'t on this device yet. Using the device voice.':'Couldn\'t open the book recording. Using the device voice.'}};
  el.querySelectorAll('[data-line]').forEach(b=>b.onclick=async()=>{const [tid,i]=b.dataset.line.split(':');const T=L.texts.find(t=>t.id===tid);note(await sayLine(T,T.lines[+i]))});
@@ -410,7 +411,7 @@ function wordList(L,el){const s=S(),db=srs();
   <p class="muted small">Tap a word to hear it. Dot: grey new, orange learning, green reads well.</p>`;
  el.querySelectorAll('.word').forEach(b=>b.onclick=()=>speak(b.dataset.say));const x=$('xw');if(x)x.onclick=()=>{setS('extra',!S().extra);lessonView(L.id,'words')}}
 function notes(L,el){
- el.innerHTML=(L.notes||[]).map(n=>n.kind==='grammar'?`<div class="card"><h3>Grammar <span class="pill">page ${n.page}</span></h3><p style="margin:0">${hanSpan(M(n))}</p>
+ el.innerHTML=(L.notes||[]).map(n=>n.kind!=='tones'?`<div class="card"><h3>${n.kind==='focus'?'Practice focus':'Grammar'} <span class="pill">page ${n.page}</span></h3><p style="margin:0">${hanSpan(M(n))}</p>
    ${(n.examples||[]).map(x=>`<div class="row" style="justify-content:space-between">${zh(x.t,x.py)}<span class="mean small">${esc(M(x))}</span>${sp(x.t)}</div>`).join('')}</div>`
   :`<div class="card"><h3>Tone changes <span class="pill">page ${n.page}</span></h3>${(n.rules||[]).map(r=>`<div><p style="margin:0 0 4px">${hanSpan(M(r))}</p><div class="row">${r.examples.map(e=>`<span class="pill" style="font-size:15px">${pyHTML(e[0])} → ${pyHTML(e[1])}</span>`).join('')}</div></div>`).join('')}
    ${(L.exercises||[]).filter(e=>e.kind==='readAloud').map(e=>`<button class="btn" data-go="#tones/${L.id}/${e.id}">〰️ Practise: exercise ${e.n}</button>`).join('')}</div>`).join('');
@@ -537,8 +538,8 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
  else if(res===null&&fr)$('vd').innerHTML='<span class="warn">No voice found. Speak a little louder, close to the microphone.</span>'}
 
 /* ---------- exercises ---------- */
-const KIND={flags:'Flags',qa:'Speaking',tonePairs:'Listening',questions:'Speaking · Book 1 check',listenGrid:'Listening',readAloud:'Tones',dialoguePattern:'Speaking',chars:'Writing',match:'Matching',listenChoice:'Listening',dialogue:'Role-play',substitution:'Speaking'};
-const LISTEN=['tonePairs','listenGrid','listenChoice'];
+const KIND={flags:'Flags',pictures:'Pictures',meanings:'Meanings',qa:'Speaking',tonePairs:'Listening',toneMarks:'Listening · tones',questions:'Speaking',listenGrid:'Listening',readAloud:'Tones',dialoguePattern:'Speaking',drill:'Speaking',chars:'Writing',match:'Matching',listenChoice:'Listening',listenMatch:'Listening',listenTap:'Listening game',dialogue:'Role-play',substitution:'Speaking',activity:'Class activity'};
+const LISTEN=['tonePairs','toneMarks','listenGrid','listenChoice','listenMatch'];
 const NEEDS=e=>e.needs==='audio'||e.needs==='script'||(LISTEN.includes(e.kind)&&!trackFile(e.cd));
 function exList(L,el){const done=store.get('cl.ex',{});
  el.innerHTML=`<div class="exlist">${(L.exercises||[]).map(e=>{const d=done[e.id];return `<button class="ex ${NEEDS(e)?'off':''}" data-ex="${e.id}"><span class="n">${e.n}</span><span class="tx"><b>${esc(M(e))}</b><div class="muted small">${KIND[e.kind]||e.kind} · page ${e.page}${NEEDS(e)?' · needs the recording':''}${d?` · best ${d.best}`:''}</div></span><span>›</span></button>`}).join('')}</div>`;
@@ -549,15 +550,19 @@ function exercise(id,exId){const L=lesson(id),e=exById(L,exId);if(!e){lessonView
  if(e.kind==='readAloud'){go('#tones/'+id+'/'+e.id);return}
  if(e.kind==='chars'){writing(id,e.id);return}
  if(NEEDS(e))return view().innerHTML=`<div class="card"><h3>${esc(M(e))}</h3><p style="margin:0">This one plays a recording from the book's CD (track ${e.cd}). Send Claude photos of the listening scripts (book page 154 onwards) and the app will read them out, so you can do it here.</p></div>`;
- if(e.kind==='flags')return flagQuiz(L,e);
+ if(e.kind==='flags'||e.kind==='pictures'||e.kind==='meanings')return flagQuiz(L,e);
  if(e.kind==='tonePairs'&&e.clips&&e.key)return pairEx(L,e);
- if(e.kind==='listenGrid'||e.kind==='listenChoice')return listenSheet(L,e);
+ if(e.kind==='toneMarks')return toneMarksEx(L,e);
+ if(e.kind==='listenGrid'||e.kind==='listenChoice'||e.kind==='listenMatch')return listenSheet(L,e);
+ if(e.kind==='listenTap')return listenTap(L,e);
+ if(e.kind==='activity')return activity(L,e);
  if(e.kind==='match')return matchEx(L,e);
  const steps=drillSteps(L,e);if(steps)return drill(L,e,steps)}
 function flagPool(L,e){if(e.items)return e.items;const [a,b]=String(e.ref||'').replace('extraWords:','').split('..');const x=L.extraWords||[];const i=x.findIndex(w=>w.id===a),j=x.findIndex(w=>w.id===b);return x.slice(i,j+1)}
 function flagQuiz(L,e){const pool=flagPool(L,e);const items=shuffle(pool);let i=0,ok=0;const s=S();
  const draw=()=>{if(i>=items.length)return end();const it=items[i];const opts=shuffle([it,...shuffle(pool.filter(x=>x!==it)).slice(0,3)]);
-  view().innerHTML=`<div class="progress">${i+1} / ${items.length} · ${esc(M(e))}</div><div class="card center"><img class="flagimg" alt="flag" src="https://flagcdn.com/w320/${it.flag.toLowerCase()}.png">
+  const show=it.flag?`<img class="flagimg" alt="flag" src="https://flagcdn.com/w320/${it.flag.toLowerCase()}.png">`:it.emoji?`<div style="font-size:84px;line-height:1.2">${it.emoji}</div>`:`<div style="font-size:22px;font-weight:700">${esc(M(it))}</div>`;
+  view().innerHTML=`<div class="progress">${i+1} / ${items.length} · ${esc(M(e))}</div>${e.about&&i===0?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}<div class="card center">${show}
    <div class="choices ${s.pinyin?'':'nopy'}">${opts.map((o,k)=>`<button class="choice" data-k="${k}">${zh(o.t,o.py)}</button>`).join('')}</div><div id="fb"></div></div>`;
   view().querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const o=opts[+b.dataset.k],right=o===it;if(right)ok++;beep(right);
    view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(opts[+x.dataset.k]===it)x.classList.add('ok')});if(!right)b.classList.add('no');
@@ -585,28 +590,71 @@ function listenSheet(L,e){const s=S();
  const sheet=e.kind==='listenGrid'
   ?`<table class="table grid-sheet"><tr><th></th>${e.cols.map(c=>`<th><img class="flagsm" alt="${c}" src="https://flagcdn.com/w80/${c.toLowerCase()}.png"></th>`).join('')}</tr>
     ${e.rows.map((r,ri)=>`<tr><td>${zh(r.t,r.py)}</td>${e.cols.map((c,ci)=>`<td><button class="btn icon" data-tick="${ri}-${ci}" aria-label="tick"></button></td>`).join('')}</tr>`).join('')}</table>`
-  :e.items.map((opts,ii)=>`<div class="row" style="align-items:flex-start"><b style="width:22px;padding-top:12px">${ii+1}</b><div class="letters" style="flex:1;gap:8px">${opts.map((o,k)=>`<button class="choice" style="min-height:0;padding:6px 10px" data-pick="${ii}-${k}">${'abc'[k]}) ${zh(o.t,o.py)}</button>`).join('')}</div></div>`).join('');
+  :e.kind==='listenMatch'?`<div class="match-a">${Object.keys(e.answers).map(k=>`<div class="row"><b>${k})</b> ${zh(e.answers[k].t,e.answers[k].py)}</div>`).join('')}</div>
+    ${e.names.map((n,ni)=>`<div class="row" style="margin-top:8px"><b style="width:22px">${ni+1}</b>${zh(n.t,n.py)}<div class="letters" style="margin-left:auto">${Object.keys(e.answers).map(k=>`<button class="btn" style="width:38px" data-pick="${ni}-${k}">${k}</button>`).join('')}</div></div>`).join('')}`
+  :e.items.map((opts,ii)=>`<div class="row" style="align-items:flex-start"><b style="width:22px;padding-top:12px">${ii+1}</b>${e.stems?`<div style="flex:1 1 80%">${zh(e.stems[ii].t,e.stems[ii].py)}</div><div style="flex-basis:100%"></div><b style="width:22px"></b>`:''}<div class="letters" style="flex:1;gap:8px">${opts.map((o,k)=>`<button class="choice" style="min-height:0;padding:6px 10px" data-pick="${ii}-${k}">${'abc'[k]}) ${zh(o.t,o.py)}</button>`).join('')}</div></div>`).join('');
  view().innerHTML=`<div class="card"><h3>${esc(M(e))} <span class="pill">CD track ${e.cd}</span></h3><audio id="trk" controls preload="auto" style="width:100%"></audio>
    <div class="row"><button class="btn" id="b5">⏪ 5 s</button><button class="btn" id="slow">🐢 Slower</button></div><div id="tnote"></div></div>
   <div class="card ${s.pinyin?'':'nopy'}" style="overflow-x:auto">${sheet}</div>
-  <p class="muted small" style="margin:0">Tick as you listen. The answers are in the book's listening scripts (page 154). Send Claude a photo of them and the app will check you.</p>`;
+  <p class="muted small" style="margin:0">Tick as you listen. The answers are in the book's listening scripts (page 154). Send Claude a photo of them and the app will check you.${e.pyAdded?' The book prints no pinyin here: it was added.':''}</p>`;
  const a=$('trk');leave=()=>{try{a.pause()}catch(x){}};
  trackURL(e.cd).then(u=>{if(u)a.src=u;else $('tnote').innerHTML='<p class="warn">The recording needs this device to be connected with its key (and online the first time).</p>'});
  $('b5').onclick=()=>{a.currentTime=Math.max(0,a.currentTime-5)};
  $('slow').onclick=()=>{const slow=a.playbackRate===1;a.playbackRate=slow?.75:1;$('slow').classList.toggle('on',slow)};
  view().querySelectorAll('[data-tick]').forEach(b=>b.onclick=()=>{b.textContent=b.textContent?'':'✓';b.classList.toggle('on',!!b.textContent)});
  view().querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{const [ii]=b.dataset.pick.split('-');view().querySelectorAll(`[data-pick^="${ii}-"]`).forEach(x=>x.classList.remove('ok'));b.classList.add('ok')})}
+// Listen and add the tone marks: pick the tone of each syllable, then check.
+function addMark(syl,t){if(t===5)return syl;const m={a:'āáǎà',e:'ēéěè',i:'īíǐì',o:'ōóǒò',u:'ūúǔù','ü':'ǖǘǚǜ'};const v=syl.match(/[aeiouü]/g)||[];
+ const at=syl.includes('a')?'a':syl.includes('e')?'e':syl.includes('ou')?'o':v[v.length-1];if(!at)return syl;
+ const k=at==='a'||at==='e'||(at==='o'&&syl.includes('ou'))?syl.indexOf(at):syl.lastIndexOf(at);
+ return syl.slice(0,k)+m[at][t-1]+syl.slice(k+1)}
+function toneMarksEx(L,e){let i=0,ok=0;const back='#lesson/'+L.id+'/ex';
+ const play=async()=>{const u=await trackURL(e.cd);if(u&&e.clips)playClip(u,e.clips[i]);else speak(e.items[i].t)};
+ const draw=()=>{if(i>=e.items.length){saveEx(e.id,`${ok}/${e.items.length}`);return endCard(ok,e.items.length,()=>toneMarksEx(L,e),back)}
+  const it=e.items[i],want=syls(it.py),pick=want.map(()=>0);
+  view().innerHTML=`<div class="progress">${i+1} / ${e.items.length} · ${esc(M(e))}</div><div class="card center"><button class="btn big" id="pl">🔊 Listen</button>
+   <div class="py" id="pv" style="font-size:34px;font-weight:700">${esc(it.plain)}</div>
+   ${want.map((w,k)=>`<div class="row" style="justify-content:center;flex-wrap:nowrap;gap:6px"><b style="width:54px;text-align:right">${esc(bare(w))}</b>${[1,2,3,4,5].map(t=>`<button class="btn" style="width:42px;min-width:0;padding:0" data-s="${k}" data-t="${t}">${t===5?'·':t}</button>`).join('')}</div>`).join('')}
+   <div class="muted small">1 high · 2 rising · 3 low · 4 falling · · neutral</div><button class="btn main" id="ck" disabled>Check</button><div id="tfb"></div></div>`;
+  $('pl').onclick=play;play();
+  const prev=()=>{$('pv').innerHTML=want.map((w,k)=>pick[k]?`<span class="t${pick[k]}">${esc(addMark(bare(w),pick[k]))}</span>`:esc(bare(w))).join('');$('ck').disabled=pick.some(x=>!x)};
+  view().querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const k=+b.dataset.s;pick[k]=+b.dataset.t;view().querySelectorAll(`[data-s="${k}"]`).forEach(x=>x.classList.toggle('on',x===b));prev()});
+  $('ck').onclick=()=>{const good=want.every((w,k)=>toneOf(w)===pick[k]);if(good)ok++;beep(good);view().querySelectorAll('[data-s]').forEach(x=>x.disabled=true);$('ck').remove();
+   $('tfb').innerHTML=`<div class="${good?'okc':'badc'}" style="font-size:20px;font-weight:700">${good?'✓':'✗'} ${pyHTML(it.py)}</div><div>${zh(it.t,it.py)} <span class="mean">${esc(M(it))}</span></div>${e.charsAdded?'<div class="muted small">The book gives only the pinyin; the characters were added.</div>':''}
+    <div class="row" style="justify-content:center"><button class="btn" id="rp">🔊 Again</button><button class="btn main" id="nx">Next ›</button></div>`;$('rp').onclick=play;$('nx').onclick=()=>{i++;draw()}}};
+ draw()}
+// Listen and tap: the device says a word, you tap its card. With bingo, four in a line wins.
+function listenTap(L,e){const back='#lesson/'+L.id+'/ex';const cards=shuffle(e.items);const order=shuffle(cards.map((c,k)=>k));let n=0,ok=0,miss=false,started=false,bingo=false;const done=new Set();
+ const cols=cards.length===16||cards.length>12?4:3;
+ view().innerHTML=`${e.about?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}<div class="row"><button class="btn main" id="go">▶ Start</button><button class="btn" id="ag" disabled>🔊 Again</button><span class="progress" id="pg"></span></div>
+  <div class="card nopy" id="grid"><div style="display:grid;grid-template-columns:repeat(${cols},1fr);gap:8px">${cards.map((c,k)=>`<button class="choice" style="min-height:64px" data-c="${k}">${zh(c.t,c.py)}</button>`).join('')}</div></div><div id="bfb"></div>`;
+ const say=()=>{if(n<order.length)speak(cards[order[n]].t)};
+ const line=()=>{if(!e.bingo||cards.length!==16)return false;const ls=[];for(let r=0;r<4;r++){ls.push([0,1,2,3].map(c=>r*4+c));ls.push([0,1,2,3].map(c=>c*4+r))}ls.push([0,5,10,15],[3,6,9,12]);return ls.some(l=>l.every(k=>done.has(k)))};
+ $('go').onclick=()=>{started=true;$('go').disabled=true;$('ag').disabled=false;$('pg').textContent=`1 / ${order.length}`;say()};$('ag').onclick=say;
+ view().querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{if(!started||n>=order.length)return;const k=+b.dataset.c;
+  if(k===order[n]){if(!miss)ok++;miss=false;done.add(k);b.classList.add('ok');b.disabled=true;b.innerHTML=zh(cards[k].t,cards[k].py).replace('class="zh ','class="zh showpy ');beep(true);n++;
+   if(!bingo&&line()){bingo=true;$('bfb').innerHTML='<div class="card center"><div class="score">Bingo!</div></div>'}
+   if(n>=order.length){saveEx(e.id,`${ok}/${order.length}`);setTimeout(()=>endCard(ok,order.length,()=>listenTap(L,e),back),700);return}
+   $('pg').textContent=`${n+1} / ${order.length}`;setTimeout(say,700)}
+  else{miss=true;beep(false);b.classList.add('no');setTimeout(()=>b.classList.remove('no'),600)}})}
+// A class activity: what the book asks, and a way to practise it here when there is one.
+function activity(L,e){const s=S();
+ view().innerHTML=`<div class="card ${s.pinyin?'':'nopy'}"><h3>${esc(M(e))}</h3>${(e.steps||[]).map((x,k)=>`<p style="margin:0">${e.steps.length>1?`<b>${k+1}.</b> `:''}${hanSpan(M(x))}</p>`).join('')}
+  ${e.example?`<div class="lines" style="margin-top:6px">${e.example.map(x=>`<div class="line ${x.who==='B'?'B':''}"><span class="who">${esc(x.who)}</span><div class="bub">${zh(x.t,x.py)}</div></div>`).join('')}</div>`:''}
+  <p class="muted small" style="margin:0">A pair or class activity in the book.</p>
+  ${e.practice?`<button class="btn main" id="pr">Practise: role-play of Text ${esc((L.texts.find(t=>t.id===e.practice)||{}).n||'')}</button>`:''}</div>`;
+ const pr=$('pr');if(pr)pr.onclick=()=>drill(L,{id:e.id,kind:'dialogue',en:'Role-play',fr:'Jeu de rôle',text:e.practice},'roles')}
 function endCard(ok,n,again,back,extra){beep(ok/n>=.8);
  view().innerHTML=`<div class="card center"><div class="score">${ok} / ${n}</div><h2>${ok/n>=.8?'Well done':'Keep at it'}</h2>${extra||''}<div class="row" style="justify-content:center"><button class="btn main" id="ag">Again</button><button class="btn" id="dn">Done</button></div></div>`;
  $('ag').onclick=again;$('dn').onclick=()=>go(back)}
 function matchEx(L,e){const s=S();const keys=Object.keys(e.answers);let ok=0,done=0;const first={};
- view().innerHTML=`<div class="card ${s.pinyin?'':'nopy'}"><h3>${esc(M(e))}</h3><div class="match-a">${keys.map(k=>`<div class="row"><b>${k})</b> ${zh(e.answers[k].t,e.answers[k].py)} ${sp(e.answers[k].t)}</div>`).join('')}</div></div>
-  ${e.questions.map((q,qi)=>`<div class="card ${s.pinyin?'':'nopy'}"><div class="row" style="justify-content:space-between"><span>${qi+1}. ${zh(q.t,q.py)}</span>${sp(q.t)}</div><div class="letters" data-q="${qi}">${keys.map(k=>`<button class="btn" data-k="${k}">${k}</button>`).join('')}</div></div>`).join('')}<div id="fb"></div>`;
+ view().innerHTML=`<div class="card ${s.pinyin?'':'nopy'}"><h3>${esc(M(e))}</h3>${e.about?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}<div class="match-a">${keys.map(k=>`<div class="row"><b>${k})</b> ${zh(e.answers[k].t,e.answers[k].py)} ${sp(e.answers[k].t)}${e.answers[k].en?`<span class="mean small">${esc(M(e.answers[k]))}</span>`:''}</div>`).join('')}</div></div>
+  ${e.questions.map((q,qi)=>`<div class="card ${s.pinyin?'':'nopy'}"><div class="row" style="justify-content:space-between"><span>${qi+1}. ${q.t?zh(q.t,q.py)+(q.en?` <span class="mean small">${esc(M(q))}</span>`:''):`<b>${esc(M(q))}</b>`}</span>${q.t?sp(q.t):''}</div><div class="letters" data-q="${qi}">${keys.map(k=>`<button class="btn" data-k="${k}">${k}</button>`).join('')}</div></div>`).join('')}<div id="fb"></div>`;
  wireSay(view());
  view().querySelectorAll('[data-q]').forEach(row=>row.querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{const q=e.questions[+row.dataset.q],k=b.dataset.k,right=q.ok.includes(k);
   if(first[row.dataset.q]==null){first[row.dataset.q]=right;if(right)ok++}
   b.classList.add(right?'on':'no');b.style.borderColor=right?'var(--ok)':'var(--bad)';beep(right);
-  if(right){row.querySelectorAll('[data-k]').forEach(x=>x.disabled=true);done++;await speak(q.t);await speak(e.answers[k].t);
+  if(right){row.querySelectorAll('[data-k]').forEach(x=>x.disabled=true);done++;if(q.t)await speak(q.t);await speak(e.answers[k].t);
    if(done===e.questions.length){saveEx(e.id,`${ok}/${e.questions.length}`);$('fb').innerHTML=`<div class="card center"><div class="score">${ok} / ${e.questions.length}</div><p class="muted" style="margin:0">right the first time</p><button class="btn main" id="dn">Done</button></div>`;$('dn').onclick=()=>go('#lesson/'+L.id+'/ex')}}}))}
 // Speaking drills built from the book's exercises: a cue (read aloud by the device) and what you say.
 function drillSteps(L,e){
@@ -616,27 +664,34 @@ function drillSteps(L,e){
  if(e.kind==='dialoguePattern'){const yes=e.example[1],no=e.example[3];const st=[];for(const p of e.pairs)for(const [code,ok] of [[p.yes,true],[p.no,false]]){const lg=e.languages[code];
    st.push({cue:T(`你会说${lg.t}吗？`,`nǐ huì shuō ${lg.py} ma`),flag:code,mark:ok,expect:[ok?yes:no]})}return st}
  if(e.kind==='dialogue')return 'roles';
+ if(e.kind==='drill')return e.items.map(it=>{if(it.s&&e.pattern){const P=e.pattern,mk=(p,x)=>T(p[0]+x.t+p[2],`${p[1]} ${x.py} ${p[3]}`);
+   return{emoji:it.emoji,expect:it.s.flatMap(x=>[mk(P.yes,x),mk(P.no,x)]),hide:true}}
+  return{cue:it.cue||null,after:it.after||null,hint:it.hint||null,emoji:it.emoji,expect:it.expect,hide:true}});
  if(e.kind==='substitution'){const [a,b]=e.head;return e.rows.map(r=>({row:[a,r[0],b,r[1]],expect:[T(`我在学校说${r[0].t}。在家里，我跟爸爸、妈妈说${r[1].t}。`,`wǒ zài xué xiào shuō ${r[0].py} zài jiā li wǒ gēn bà ba mā ma shuō ${r[1].py}`)],hide:true}))}
  return null}
-function drill(L,e,steps){const back='#lesson/'+L.id+'/ex';
+function drill(L,e,steps){const back='#lesson/'+L.id+'/ex';if(steps==='roles'&&!e.lines&&e.text){const T=L.texts.find(t=>t.id===e.text);e=Object.assign({},e,{lines:T.lines})}
  if(steps==='roles'){const ws=[...new Set(e.lines.map(x=>x.who))];
   view().innerHTML=`<div class="card center"><h3>${esc(M(e))}</h3><p class="muted" style="margin:0">The device plays one part, you say the other.</p><div class="row" style="justify-content:center">${ws.map(w=>`<button class="btn main" data-w="${w}">I'm ${w}</button>`).join('')}</div></div>
    <div class="card ${S().pinyin?'':'nopy'}"><div class="lines">${e.lines.map(x=>`<div class="line ${x.who==='B'?'B':''}"><span class="who">${esc(x.who)}</span><div class="bub">${zh(x.t,x.py)}<div class="mean small">${esc(M(x))}</div></div></div>`).join('')}</div></div>`;
   view().querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{const me=b.dataset.w;const st=[];e.lines.forEach((x,k)=>{if(x.who===me)st.push({cue:k&&e.lines[k-1].who!==me?e.lines[k-1]:null,expect:[x],me:x})});drill(L,e,st)});return}
  let i=0,ok=0,counted=0,hide=steps.some(s=>s.hide);
- const draw=()=>{if(i>=steps.length){if(counted){saveEx(e.id,`${ok}/${counted}`);endCard(ok,counted,()=>drill(L,e,drillSteps(L,e)),back)}else{saveEx(e.id,'done');go(back)}return}
+ const draw=()=>{if(i>=steps.length){if(counted){saveEx(e.id,`${ok}/${counted}`);endCard(ok,counted,()=>drill(L,e,drillSteps(L,e)),back,e.report?e.report.map(x=>`<p class="muted small" style="margin:0">Report: ${zh(x.t,x.py)}</p>`).join(''):'')}else{saveEx(e.id,'done');if(e.report){view().innerHTML=`<div class="card"><h3>Report to the class</h3>${e.report.map(x=>`<div class="row">${zh(x.t,x.py)}${sp(x.t)}</div><div class="mean small">${esc(M(x))}</div>`).join('')}<button class="btn main" id="dn">Done</button></div>`;wireSay(view());$('dn').onclick=()=>go(back)}else go(back)}return}
   const st=steps[i],s=S();const exp=st.expect;
-  view().innerHTML=`<div class="progress">${i+1} / ${steps.length} · ${esc(M(e))}</div>
+  view().innerHTML=`<div class="progress">${i+1} / ${steps.length} · ${esc(M(e))}</div>${e.about?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}
+   ${st.emoji?`<div class="card center"><div style="font-size:84px;line-height:1.2">${st.emoji}</div></div>`:''}
+   ${st.hint?`<div class="card"><b>${esc(M(st.hint))}</b></div>`:''}
    <div class="card ${s.pinyin?'':'nopy'}">${st.cue?`<div class="row" style="justify-content:space-between">${st.flag?`<img class="flagsm" alt="" src="https://flagcdn.com/w80/${st.flag.toLowerCase()}.png"> <b class="${st.mark?'okc':'badc'}">${st.mark?'✓':'✗'}</b>`:''}<span style="flex:1">${zh(st.cue.t,st.cue.py)}<div class="mean small">${esc(M(st.cue))}</div></span>${sp(st.cue.t)}</div>`:''}
     ${st.row?`<table class="table"><tr><th>${zh(st.row[0].t,st.row[0].py)}</th><th>${zh(st.row[2].t,st.row[2].py)}</th></tr><tr><td>${zh(st.row[1].t,st.row[1].py)}</td><td>${zh(st.row[3].t,st.row[3].py)}</td></tr></table>`:''}
-    ${st.free?`<p class="muted small" style="margin:0">Answer about yourself, out loud. Record it and listen back.</p>`:`<div class="muted small">You say${exp.length>1?' one of':''}:</div><div id="mine" ${hide?'hidden':''}>${exp.map(x=>`<div class="row">${zh(x.t,x.py)}${sp(x.t)}</div>`).join('')}</div>${hide?'<button class="btn ghost" id="peek">Show my line</button>':''}`}
-   </div><div class="card" id="sb"></div>`;
+    ${st.free?`<p class="muted small" style="margin:0">${st.cue&&/＿/.test(st.cue.t)?'Say the whole sentence out loud, filling in the blanks.':st.cue&&'model' in st.cue||e.kind==='questions'&&st.cue&&/ /.test(st.cue.t)?'Make a sentence with these words, out loud.':'Answer about yourself, out loud.'} Record it and listen back.</p>${st.cue&&st.cue.model?`<div class="muted small">Example:</div><div class="row">${zh(st.cue.model.t,st.cue.model.py)}${sp(st.cue.model.t)}<span class="mean small">${esc(M(st.cue.model))}</span></div>`:''}`:`<div class="muted small">You say${exp.length>1?' one of':''}:</div><div id="mine" ${hide?'hidden':''}>${exp.map(x=>`<div class="row">${zh(x.t,x.py)}${sp(x.t)}</div>`).join('')}</div>${hide?'<button class="btn ghost" id="peek">Show my line</button>':''}`}
+   ${e.ref?`<details><summary class="muted small">Sentences for reference</summary><div class="row">${e.ref.map(x=>`<span>${zh(x.t,x.py)}</span>`).join(' · ')}</div></details>`:''}</div>
+   ${st.after?`<div class="card" id="after" hidden><div class="muted small">They answer:</div><div class="row">${zh(st.after.t,st.after.py)}<span class="mean small">${esc(M(st.after))}</span></div></div>`:''}<div class="card" id="sb"></div>`;
   wireSay(view());const pk=$('peek');if(pk)pk.onclick=()=>{$('mine').hidden=false;pk.remove()};
   if(st.cue)speak(st.cue.t);
   if(st.free){const sb=$('sb');sb.innerHTML=`${canRecord?'<button class="mic" id="fr">⏺</button>':''}<div id="fa" class="center"></div><div class="row" style="justify-content:center"><button class="btn main" id="nx">Next ›</button></div>`;
    const fr=$('fr');if(fr)fr.onclick=async()=>{fr.classList.add('rec');fr.textContent='■';fr.onclick=()=>recStop&&recStop();try{const u=await recordClip(8000);$('fa').innerHTML=`<audio controls src="${u}" style="width:100%"></audio>`}catch(x){$('fa').innerHTML=`<span class="warn">${esc(micError('not-allowed'))}</span>`}fr.classList.remove('rec');fr.textContent='⏺';fr.onclick=null};
    $('nx').onclick=()=>{i++;draw()};return}
-  speakBlock($('sb'),exp,(good,tries,self)=>{counted++;if(good&&tries<=2)ok++;i++;draw()})};
+  speakBlock($('sb'),exp,async(good,tries,self)=>{counted++;if(good&&tries<=2)ok++;
+   if(st.after&&good){$('after').hidden=false;const mi=$('mine');if(mi)mi.hidden=false;await speak(st.after.t);await new Promise(r=>setTimeout(r,500))}i++;draw()})};
  draw()}
 
 /* ---------- settings ---------- */
@@ -659,9 +714,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.3.0";
-const APP_DATE="2026-11-30";
-const APP_VERSION="202611301313";
+const APP_RELEASE="1.4.0";
+const APP_DATE="2026-12-01";
+const APP_VERSION="202612010611";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

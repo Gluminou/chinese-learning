@@ -145,6 +145,140 @@
        }
       ]
      ]
+    },
+    {
+     "id": "L01-e04",
+     "n": 4,
+     "kind": "drill",
+     "en": "Answer.",
+     "items": [
+      {
+       "cue": {
+        "t": "你好！",
+        "py": "nǐ hǎo",
+        "en": "Hello!"
+       },
+       "expect": [
+        {
+         "t": "你好！",
+         "py": "nǐ hǎo"
+        }
+       ]
+      },
+      {
+       "after": {
+        "t": "不客气。",
+        "py": "bú kè qi",
+        "en": "You're welcome."
+       },
+       "hint": {
+        "en": "Say thanks."
+       },
+       "expect": [
+        {
+         "t": "谢谢！",
+         "py": "xiè xie"
+        }
+       ]
+      }
+     ],
+     "ref": [
+      {
+       "t": "再见！",
+       "py": "zài jiàn"
+      }
+     ]
+    },
+    {
+     "id": "L01-e05",
+     "n": 5,
+     "kind": "toneMarks",
+     "en": "Add the tone marks.",
+     "cd": 1,
+     "items": [
+      {
+       "plain": "haizi",
+       "t": "孩子",
+       "py": "hái zi",
+       "en": "child"
+      }
+     ],
+     "clips": [
+      [
+       0.4,
+       1.6
+      ]
+     ]
+    },
+    {
+     "id": "L01-e06",
+     "n": 6,
+     "kind": "listenTap",
+     "bingo": true,
+     "en": "Bingo.",
+     "items": [
+      {
+       "t": "你",
+       "py": "nǐ"
+      },
+      {
+       "t": "好",
+       "py": "hǎo"
+      },
+      {
+       "t": "妈",
+       "py": "mā"
+      }
+     ]
+    },
+    {
+     "id": "L01-e07",
+     "n": 7,
+     "kind": "meanings",
+     "en": "Pick the Chinese.",
+     "items": [
+      {
+       "t": "请坐",
+       "py": "qǐng zuò",
+       "en": "Please sit down."
+      },
+      {
+       "t": "请吃",
+       "py": "qǐng chī",
+       "en": "Please eat."
+      }
+     ]
+    },
+    {
+     "id": "L01-e08",
+     "n": 8,
+     "kind": "activity",
+     "en": "Role play.",
+     "steps": [
+      {
+       "en": "Call a friend."
+      }
+     ],
+     "practice": "L01-T1"
+    },
+    {
+     "id": "L01-e09",
+     "n": 9,
+     "kind": "listenMatch",
+     "en": "Listen and match.",
+     "cd": 1,
+     "names": [
+      {
+       "t": "小文",
+       "py": "xiǎo wén"
+      }
+     ],
+     "answers": {
+      "a": {
+       "t": "在家。",
+       "py": "zài jiā"
+      }
+     }
     }
    ]
   }

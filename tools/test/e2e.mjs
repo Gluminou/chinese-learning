@@ -67,6 +67,10 @@ if (kept) problems.push('without a key the cached recordings must be removed fro
 await open('#lesson/L01/notes');
 await open('#lesson/L01/ex', 'Ask.');
 await open('#ex/L01/L01-e01', 'You say');
+// every exercise of the sample opens without an error (the kinds are listed in KIND)
+for (const ex of JSON.parse(content).lessons[0].exercises) await open('#ex/L01/' + ex.id);
+const kinds = await page.evaluate(() => Object.keys(KIND));
+for (const ex of JSON.parse(content).lessons[0].exercises) if (!kinds.includes(ex.kind)) problems.push(`exercise kind "${ex.kind}" has no screen`);
 await open('#review', 'Show answer');
 await page.evaluate(() => document.getElementById('showb').click()); await page.waitForTimeout(150);
 await page.evaluate(() => document.querySelector('[data-r="3"]').click()); await page.waitForTimeout(150);
