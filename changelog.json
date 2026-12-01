@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.7.0",
+    "date": "2026-12-01",
+    "notes": [
+      "Speak cards now check your tones: one take, the words by speech recognition and each syllable's tone from your pitch, drawn over the tone shapes; a wrong tone no longer passes",
+      "New Repeat cards: a line of the lesson texts in the book's recording, you say it back and see your melody over the speaker's, with a score",
+      "Your takes are kept on this device (the last 6 per card): ▶ Me and the earlier dates to hear your progress",
+      "If this phone can't recognise words while recording, it remembers and checks the tones only"
+    ]
+  },
+  {
     "version": "1.6.1",
     "date": "2026-12-01",
     "notes": [
