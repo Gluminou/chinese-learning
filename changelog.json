@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.4.2",
+    "date": "2026-12-01",
+    "notes": [
+      "Sound on iPhone: the page asks for media playback, so sound no longer follows the silent switch where Safari allows it",
+      "Device voice: a second try with the language alone when the chosen voice never starts",
+      "Settings: each Mandarin voice shows mainland or Taiwan and its quality, the report says whether the phone really read the last sentence, and an iPhone tip about silent mode"
+    ]
+  },
+  {
     "version": "1.4.1",
     "date": "2026-12-01",
     "notes": [

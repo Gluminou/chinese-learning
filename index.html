@@ -237,26 +237,40 @@ function voice(){const l=zhVoices();if(!l.length)return null;const w=localStorag
 // tap; it waits a moment only to clear a sentence still being read (some browsers drop a speak()
 // that follows cancel() straight away).
 let ttsUnlocked=false;
-function unlockAudio(){if(ttsUnlocked)return;ttsUnlocked=true;
+// iPhone: the page's sound normally follows the silent switch; 'playback' asks for the media behaviour
+// (Safari 17+). The book's recordings always play; the device voice may still stay silent in silent mode.
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function audioPlayback(){try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}}
+function unlockAudio(){audioPlayback();if(ttsUnlocked)return;ttsUnlocked=true;
  try{if(hasTTS){loadVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='zh-CN';speechSynthesis.speak(u)}}catch(e){}
  try{if(typeof player!=='undefined'&&!player.src){player.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';player.muted=true;const p=player.play();if(p)p.then(()=>{player.pause();player.muted=false}).catch(()=>{player.muted=false})}}catch(e){}}
 ['pointerdown','touchend','click','keydown'].forEach(ev=>window.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
-function speak(text,rate,v){return new Promise(res=>{
- if(!hasTTS){res(false);return}if(!voices.length)loadVoices();const vv=v||voice();
+// lastSpeak: what the device reported for the last sentence (for Settings).
+let lastSpeak=null;
+function speak(text,rate,v,plain){return new Promise(res=>{
+ if(!hasTTS){res(false);return}audioPlayback();if(!voices.length)loadVoices();const vv=v||voice();
  if(!vv&&voices.length){res(false);return} // never read Chinese with another language's voice
  const busy=speechSynthesis.speaking||speechSynthesis.pending;if(busy)try{speechSynthesis.cancel()}catch(e){}
- const u=new SpeechSynthesisUtterance(sayText(text));u.lang=vv&&vv.lang?vv.lang.replace('_','-'):'zh-CN';if(vv)u.voice=vv;u.rate=rate||S().rate;
- let done=false;const fin=ok=>{if(!done){done=true;res(ok)}};u.onend=()=>fin(true);
- u.onerror=e=>{if(!v&&vv&&!vv.localService&&e&&e.error!=='interrupted'&&e.error!=='canceled'){const loc=zhVoices().find(x=>x.localService);if(loc){done=true;speak(text,rate,loc).then(res);return}}fin(false)};
+ const u=new SpeechSynthesisUtterance(sayText(text));u.lang=vv&&vv.lang?vv.lang.replace('_','-'):'zh-CN';if(vv&&!plain)u.voice=vv;u.rate=rate||S().rate;
+ const rec=lastSpeak={voice:vv?vv.name:'',plain:!!plain,started:false,ms:0,error:''};const t0=Date.now();
+ let done=false;const fin=ok=>{if(!done){done=true;rec.ms=Date.now()-t0;res(ok)}};
+ u.onstart=()=>{rec.started=true};u.onend=()=>fin(true);
+ u.onerror=e=>{rec.error=(e&&e.error)||'error';if(!v&&vv&&!vv.localService&&e&&e.error!=='interrupted'&&e.error!=='canceled'){const loc=zhVoices().find(x=>x.localService);if(loc){done=true;speak(text,rate,loc).then(res);return}}fin(false)};
+ // Some phones accept the sentence but never start it with the chosen voice object: try once more
+ // with the language alone.
+ if(!plain)setTimeout(()=>{if(!done&&!rec.started&&!speechSynthesis.speaking){done=true;try{speechSynthesis.cancel()}catch(e){}speak(text,rate,v,true).then(res)}},2500);
  setTimeout(()=>fin(true),5000+String(text).length*400);
- const go=()=>{try{speechSynthesis.resume();speechSynthesis.speak(u)}catch(e){fin(false)}};if(busy)setTimeout(go,60);else go()})}
+ const go=()=>{try{if(speechSynthesis.paused)speechSynthesis.resume();speechSynthesis.speak(u)}catch(e){fin(false)}};if(busy)setTimeout(go,60);else go()})}
 function voiceWarning(){if(!hasTTS)return '<p class="warn">This device can\'t read aloud.</p>';
  if(voices.length&&!voice())return '<p class="warn">No Mandarin voice on this device, so the app stays silent. Add one in the system settings (Chinese, China mainland), then see ⚙︎ Settings.</p>';
  const v=voice();if(v&&isTW(v))return '<p class="warn small">Only a Taiwan Mandarin voice on this device: it reads with a Taiwan accent. A mainland voice (Chinese, China mainland) is closer to the book.</p>';return ''}
 // What this device offers, for Settings: helps when the voice doesn't work on a phone.
 function voiceReport(){if(!hasTTS)return 'No speech on this browser.';loadVoices();const zh=voices.filter(v=>/^(zh|cmn|yue)/i.test(nl(v.lang)));
  const tag=v=>{const l=nl(v.lang);return isTW(v)?'Mandarin, Taiwan':zhOK(v)?'Mandarin':l==='zh-hk'||l.startsWith('yue')?'Cantonese, not used':'?'};
- return `${voices.length} voice(s) on this device, ${zh.length} Chinese: ${zh.length?zh.map(v=>`${esc(v.name)} (${esc(v.lang)}, ${tag(v)})`).join('; '):'none'}. Speech started by a tap: ${ttsUnlocked?'yes':'not yet'}.`}
+ const ls=lastSpeak?` Last sentence (${esc(lastSpeak.voice)}${lastSpeak.plain?', language only':''}): ${lastSpeak.error?'error '+esc(lastSpeak.error):lastSpeak.started?`the device says it read it in ${(lastSpeak.ms/1000).toFixed(1)} s`:'the device never started it'}.`:'';
+ return `${voices.length} voice(s) on this device, ${zh.length} Chinese: ${zh.length?zh.map(v=>`${esc(v.name)} (${esc(v.lang)}, ${tag(v)}${vq(v)?', '+vq(v):''})`).join('; '):'none'}. Speech started by a tap: ${ttsUnlocked?'yes':'not yet'}.${ls}`}
+const vq=v=>{const u=(v.voiceURI||'')+' '+(v.name||'');return /premium/i.test(u)?'Premium':/enhanced/i.test(u)?'Enhanced':/compact/i.test(u)?'Compact':/siri/i.test(u)?'Siri':''};
+const iosHint=()=>isIOS?'<p class="warn small" style="margin:0">No sound from 🔊 on iPhone? Check the silent mode first: the switch on the side (or the bell in Control Centre) and the volume. The book\'s recordings play even in silent mode, the device voice does not.</p>':'';
 const sp=(t)=>`<button class="btn icon ghost" data-say="${esc(t)}" aria-label="Listen">🔊</button>`;
 function wireSay(root){root.querySelectorAll('[data-say]').forEach(b=>b.onclick=e=>{e.stopPropagation();speak(b.dataset.say)})}
 
@@ -721,21 +735,21 @@ function settings(){header('Settings','');const s=S();
   <label class="set">Extra words in reviews <input type="checkbox" id="xw" ${s.extra?'checked':''}></label>
   <label class="set">Use the book's recordings when there are some <input type="checkbox" id="bk" ${s.book?'checked':''}></label>
   <label class="set">Reading speed (device voice) <select id="rt">${[[.6,'Slow'],[.8,'Normal'],[1,'Natural']].map(([v,l])=>`<option value="${v}" ${v===s.rate?'selected':''}>${l}</option>`).join('')}</select></label></div>
-  <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<button class="btn main" id="vtest">🔊 Test: 你好 (nǐ hǎo)</button><div id="vl"></div><p class="muted small" id="vrep" style="margin:0"></p><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>`;
+  <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<button class="btn main" id="vtest">🔊 Test: 你好 (nǐ hǎo)</button>${iosHint()}<div id="vl"></div><p class="muted small" id="vrep" style="margin:0"></p><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>`;
  $('ml').value=s.meaning;$('ml').onchange=e=>setS('meaning',e.target.value);$('py').onchange=e=>setS('pinyin',e.target.checked);$('co').onchange=e=>setS('colours',e.target.checked);
  $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);
- const vl=()=>{const l=zhVoices(),cur=voice();$('vl').innerHTML=l.length?l.map((v,k)=>`<div class="row" style="justify-content:space-between"><label><input type="radio" name="v" value="${k}" ${cur&&cur.voiceURI===v.voiceURI?'checked':''}> ${esc(v.name)}</label><button class="btn icon ghost" data-try="${k}">🔊</button></div>`).join(''):'<p class="muted small" style="margin:0">No Mandarin voice found yet.</p>';
+ const vl=()=>{const l=zhVoices(),cur=voice();$('vl').innerHTML=l.length?l.map((v,k)=>`<div class="row" style="justify-content:space-between"><label><input type="radio" name="v" value="${k}" ${cur&&cur.voiceURI===v.voiceURI?'checked':''}> ${esc(v.name)} <span class="muted small">${isTW(v)?'Taiwan':'mainland'}${vq(v)?' · '+vq(v):''}</span></label><button class="btn icon ghost" data-try="${k}">🔊</button></div>`).join(''):'<p class="muted small" style="margin:0">No Mandarin voice found yet.</p>';
   $('vl').querySelectorAll('input[name=v]').forEach(r=>r.onchange=()=>{localStorage.setItem(VKEY,l[+r.value].voiceURI)});
-  $('vl').querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>speak('你好，我会说一点儿汉语。',null,l[+b.dataset.try]));$('vrep').innerHTML=voiceReport()};vl();
+  $('vl').querySelectorAll('[data-try]').forEach(b=>b.onclick=async()=>{await speak('你好，我会说一点儿汉语。',null,l[+b.dataset.try]);$('vrep').innerHTML=voiceReport()});$('vrep').innerHTML=voiceReport()};vl();
  $('vtest').onclick=async()=>{const ok=await speak('你好');$('vrep').innerHTML=voiceReport()+(ok?'':' The test did not finish cleanly.')};if(hasTTS)speechSynthesis.addEventListener('voiceschanged',vl)}
 
 applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.4.1";
+const APP_RELEASE="1.4.2";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612010645";
+const APP_VERSION="202612010701";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
