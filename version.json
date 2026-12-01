@@ -1,12 +1,8 @@
 {
-  "v": "202612011420",
-  "version": "1.6.0",
+  "v": "202612011430",
+  "version": "1.6.1",
   "date": "2026-12-01",
   "notes": [
-    "Review cards now test you and grade themselves: Read (pick the meaning, then the tones), Tones (tap each syllable's tone), Listen (pick the meaning), Speak (say it, checked by the microphone)",
-    "A new word is shown first, then comes back a few cards later as a test",
-    "The grade is chosen from your answer and its speed; one tap changes it",
-    "Tones, Listen and Speak cards of words you know take turns with new words",
-    "Settings: Speaking cards can also ask you to write the characters"
+    "Review: no more tapping tones; Read cards ask for the meaning only, and the Tones cards are gone"
   ]
 }

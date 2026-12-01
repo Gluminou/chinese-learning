@@ -393,7 +393,7 @@ let actx;function beep(ok){try{actx=actx||new(window.AudioContext||window.webkit
 // Each word has one card per skill, scheduled on its own. Cards test you and grade themselves; the
 // grade can be changed with one tap. 'recall' keeps its id (cards already scheduled) and is the
 // speaking card.
-const SKILLS=[['read','Read','See the characters: pick the meaning, then the tones'],['tones','Tones','See the characters: tap the tone of each syllable'],['listen','Listen','Hear it: pick the meaning'],['recall','Speak','See the meaning: say it in Chinese']];
+const SKILLS=[['read','Read','See the characters: pick the meaning'],['listen','Listen','Hear it: pick the meaning'],['recall','Speak','See the meaning: say it in Chinese']];
 const HAS_FSRS=typeof FSRS!=='undefined';
 const sched=HAS_FSRS?FSRS.fsrs({request_retention:.9,enable_fuzz:true,maximum_interval:3650}):null;
 const srs=()=>store.get('cl.srs',{});
@@ -516,11 +516,6 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   $('fin').onclick=()=>go(back);const m=$('more');if(m)m.onclick=()=>review(scope)}
  // ---- card helpers
  const GR=[['Again',1],['Hard',2],['Good',3],['Easy',4]];
- const sylOf=w=>align(w.t,w.py).filter(a=>a.p!=null);
- // the tone tapped is right when it is the one written, or a usual tone change: 3rd before 3rd
- // said as 2nd, 一 (yī) and 不 (bù) changing with the next syllable
- const toneOK=(al,k,t)=>{const want=toneOf(al[k].p);if(t===want)return true;const nx=al[k+1]?toneOf(al[k+1].p):0;
-  if(want===3&&nx===3&&t===2)return true;const c=al[k].c;if(c==='一'&&[1,2,4].includes(t))return true;if(c==='不'&&[2,4].includes(t))return true;return false};
  const others=w=>{const Ls=scope?[lesson(scope)]:doneLessons();const own=Ls.find(L=>words(L,true).includes(w));const m=M(w);const seen=new Set([m]);const out=[];
   const add=list=>{for(const x of shuffle(list)){const mx=M(x);if(!mx||seen.has(mx)||x.t===w.t)continue;seen.add(mx);out.push(x);if(out.length>=3)return}};
   if(own)add(words(own,true));if(out.length<3)add(LESSONS.flatMap(L=>words(L,true)));return out};
@@ -530,16 +525,6 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   const bs=[...el.querySelectorAll('[data-k]')];let done=false;
   const pick=k=>{if(done)return;done=true;const ok=opts[k]===w;bs.forEach((b,q)=>{if(opts[q]===w)b.classList.add('ok');else if(q===k)b.classList.add('no');b.disabled=true});beep(ok);setTimeout(()=>cb(ok),ok?350:900)};
   bs.forEach((b,k)=>b.onclick=()=>pick(k));keyPick=k=>{if(k<opts.length)pick(k)}}
- // tap the tone of each syllable, then Check
- function pickTones(el,w,cb){const al=sylOf(w),pick=al.map(()=>0);
-  el.innerHTML=`<div class="py" id="tpv" style="font-size:30px;font-weight:700;text-align:center">${al.map(a=>esc(bare(a.p))).join(' ')}</div>
-   ${al.map((a,k)=>`<div class="row" style="justify-content:center;flex-wrap:nowrap;gap:6px"><b style="min-width:58px;text-align:right">${esc(a.c)} ${esc(bare(a.p))}</b>${[1,2,3,4,5].map(t=>`<button class="btn" style="width:42px;min-width:0;padding:0" data-s="${k}" data-t="${t}">${t===5?'·':t}</button>`).join('')}</div>`).join('')}
-   <div class="muted small center">1 high · 2 rising · 3 low · 4 falling · · neutral</div><button class="btn main" id="tck" disabled style="width:100%">Check</button>`;
-  const prev=()=>{$('tpv').innerHTML=al.map((a,k)=>pick[k]?`<span class="t${pick[k]}">${esc(addMark(bare(a.p),pick[k]))}</span>`:esc(bare(a.p))).join(' ');$('tck').disabled=pick.some(x=>!x)};
-  el.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const k=+b.dataset.s;pick[k]=+b.dataset.t;el.querySelectorAll(`[data-s="${k}"]`).forEach(x=>x.classList.toggle('on',x===b));prev()});
-  keyPick=null;$('tck').onclick=()=>{const res=pick.map((t,k)=>toneOK(al,k,t));beep(res.every(Boolean));cb(res,pick.slice(),al)}}
- // what you tapped against what's right, syllable by syllable
- const toneLine=(res,pick,al)=>`<div class="py" style="font-size:22px">${al.map((a,k)=>res[k]?`<span class="t${toneOf(a.p)}">${esc(a.p)}</span>`:`<span style="text-decoration:line-through;color:var(--bad)">${esc(addMark(bare(a.p),pick[k]))}</span> <span class="t${toneOf(a.p)}">${esc(a.p)}</span>`).join(' ')}</div>`;
  // write each character, after the speaking card (Settings)
  function writeChars(el,w,cb){const cs=[...w.t].filter(c=>HAN.test(c));let k=0,worst=0;if(!cs.length||typeof HanziWriter==='undefined'){cb(null);return}
   const one=()=>{if(k>=cs.length){cb(worst);return}const c=cs[k];let miss=0;
@@ -567,11 +552,7 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   if(it.isNew&&it.sk==='read'){frame(`<div class="muted small">New word</div>`,'');const rb=$('rb');rb.innerHTML=answer();wireSay(rb);speak(w.t);
    $('act').innerHTML='<button class="btn main big" id="nxb" style="width:100%">Got it ›</button>';$('nxb').onclick=()=>grade(3);step='intro';return}
   if(it.sk==='read'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">What does it mean?</div>`);
-   pickMeaning(rb,w,m=>{if(!m){result(1,no('Not this one'));return}
-    const rb2=$('rb');rb2.innerHTML='<div class="muted small center">✓ And the tones?</div><div id="tz"></div>';
-    pickTones($('tz'),w,(res,pick,al)=>{const all=res.every(Boolean);result(all?(fast(2500,al.length)?4:3):2,(all?ok:no('Meaning right, tones not quite'))+(all?'':toneLine(res,pick,al)))})});return}
-  if(it.sk==='tones'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">Tap the tones</div>`);
-   pickTones(rb,w,(res,pick,al)=>{const bad=res.filter(x=>!x).length;result(!bad?(fast(1000,al.length)?4:3):bad===1&&al.length>1?2:1,(!bad?ok:no(bad===1?'One tone off':'Tones off'))+toneLine(res,pick,al))});return}
+   pickMeaning(rb,w,m=>result(!m?1:fast(3000)?4:3,m?ok:no('Not this one')));return}
   if(it.sk==='listen'){let plays=1;const rb=frame(`<button class="btn big" id="replay">🔊 Listen again</button><div class="muted small">What does it mean?</div>`);
    speak(w.t);$('replay').onclick=()=>{plays++;speak(w.t)};
    pickMeaning(rb,w,m=>result(!m?1:plays>2?2:fast(3500)?4:3,m?ok:no('Not this one')));return}
@@ -873,9 +854,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.6.0";
+const APP_RELEASE="1.6.1";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612011420";
+const APP_VERSION="202612011430";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
