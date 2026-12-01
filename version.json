@@ -1,10 +1,10 @@
 {
-  "v": "202612011534",
-  "version": "1.8.2",
+  "v": "202612011547",
+  "version": "1.8.3",
   "date": "2026-12-01",
   "notes": [
-    "Saying a word: “Speak now” shows when the microphone really records (it opens a moment after the tap)",
-    "A word said before that, or quietly, is no longer “I heard nothing” when the words were recognised: it counts for the words, and says the tones weren't checked",
-    "Quieter voices are picked up for the tones"
+    "Microphone on iPhone: the audio is now prepared inside the tap (made later, iPhone could keep it silent, so every take was “I heard nothing”)",
+    "If the recording is silent while the words are being recognised, after two takes the app records your voice only, for the tones",
+    "“I heard nothing” now shows what was measured (level, words) so a problem can be traced"
   ]
 }

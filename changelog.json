@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.8.3",
+    "date": "2026-12-01",
+    "notes": [
+      "Microphone on iPhone: the audio is now prepared inside the tap (made later, iPhone could keep it silent, so every take was “I heard nothing”)",
+      "If the recording is silent while the words are being recognised, after two takes the app records your voice only, for the tones",
+      "“I heard nothing” now shows what was measured (level, words) so a problem can be traced"
+    ]
+  },
+  {
     "version": "1.8.2",
     "date": "2026-12-01",
     "notes": [

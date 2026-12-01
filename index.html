@@ -617,7 +617,7 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=take;
    if(rec.err&&!(sr&&sr.heard&&sr.heard.length)){$('vmsg').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice for the tones.</span>':''}`;return}
    const heardWords=!!(sr&&sr.heard&&sr.heard.length&&cleanZh(sr.heard[0]));
-   if(!rec.err&&!rec.fr.some(f=>f>0)){if(!heardWords){$('vmsg').innerHTML=`<span class="warn">${micError('no-speech')}</span>`;return}
+   if(!rec.err&&!rec.fr.some(f=>f>0)){if(!heardWords){$('vmsg').innerHTML=`<span class="warn">${rec.peak<-60?'The microphone recorded silence.':micError('no-speech')}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice only, for the tones.</span>':''}<br><span class="muted small">(level ${rec.peak} dB${rec.state&&rec.state!=='running'?', audio '+esc(rec.state):''}; words: ${esc(sr?sr.err||'none heard':'not checked')})</span>`;return}
     rec.err='too early';rec.blob=null} // words heard, but before the recording started: words only
    takes++;if(rec.blob)await VDB.add(it.w.id,rec.blob);after(sr,rec)}
   $('vmic').onclick=take;
@@ -685,9 +685,9 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
   if(it.T&&hasClip(it.T,it.x)&&S().book&&!it.model)clipFrames(it.T.cd,it.x.clip).then(fr=>{if(!fr)return;const r=analyse(it,fr);if(r){it.model=r.lv;if(items[i]===it&&!$('rec').classList.contains('rec'))plot(it,null)}}).catch(()=>{});
   $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else{const ce=exId&&exById(L,exId);if(ce)saveEx(ce.id,`${items.filter((x,k)=>good[k]).length}/${items.length}`);go(exId?'#lesson/'+id+'/ex':'#lesson/'+id)}};$('prev').onclick=()=>{i--;last=null;draw()};
   $('play').onclick=()=>{if(last)new Audio(last).play()}};
- async function record(it){stopAll();const b=$('rec');let stream;
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}catch(e){$('vd').innerHTML=`<span class="warn">${esc(micError('not-allowed'))}</span>`;return}
-  const ctx=new(window.AudioContext||window.webkitAudioContext)();await ctx.resume();const srcN=ctx.createMediaStreamSource(stream);const an=ctx.createAnalyser();an.fftSize=2048;srcN.connect(an);
+ async function record(it){stopAll();const b=$('rec');let stream;const ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{});
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}catch(e){try{ctx.close()}catch(x){}$('vd').innerHTML=`<span class="warn">${recError(e&&e.name)}</span>`;return}
+  try{await ctx.resume()}catch(e){}const srcN=ctx.createMediaStreamSource(stream);const an=ctx.createAnalyser();an.fftSize=2048;srcN.connect(an);
   const buf=new Float32Array(an.fftSize);const fr=[];let mr=null,chunks=[];if(window.MediaRecorder){mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start()}
   b.classList.add('rec');b.textContent='■';const t0=performance.now();let quiet=0,heard=false,stopped=false;
   const tick=setInterval(()=>{an.getFloatTimeDomainData(buf);const f=yin(buf,ctx.sampleRate);fr.push(f);if(f>0){heard=true;quiet=0}else if(heard)quiet++;
@@ -731,24 +731,27 @@ let comboBad=(()=>{try{return localStorage.getItem('cl-local.nocombo')==='1'}cat
 function voiceTake({words=true,maxMs=4500,gap=28,onFrame,onStart}={}){
  stopAll();const useSR=words&&!!SR&&!srBroken&&!comboBad;
  const srP=useSR?listen(true,maxMs+500).then(h=>({heard:h}),e=>({err:String(e)})):Promise.resolve(null);
+ // the audio context is made here, inside the tap: on iPhone one made after the microphone opens
+ // can stay suspended, and then every frame is silent
+ let ctx=null;try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{})}catch(e){}
  const recP=(async()=>{let stream;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
   catch(e){const name=(e&&e.name)||'error';
    // with recognition listening, some phones refuse a second use of the microphone: keep the words
    // of this take, and record only from now on
-   if(useSR&&name!=='NotAllowedError')comboFail();return{err:name}}
-  const ctx=new(window.AudioContext||window.webkitAudioContext)();try{await ctx.resume()}catch(e){}
+   if(useSR&&name!=='NotAllowedError')comboFail();try{ctx&&ctx.close()}catch(e){}return{err:name}}
+  if(!ctx)ctx=new(window.AudioContext||window.webkitAudioContext)();try{await ctx.resume()}catch(e){}
   const an=ctx.createAnalyser();an.fftSize=2048;ctx.createMediaStreamSource(stream).connect(an);const buf=new Float32Array(an.fftSize),fr=[];
   let mr=null;const chunks=[];if(window.MediaRecorder)try{mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start()}catch(e){mr=null}
-  const t0=performance.now();let quiet=0,heard=false;if(onStart)try{onStart()}catch(e){}
+  const t0=performance.now();let quiet=0,heard=false,peak=0;if(onStart)try{onStart()}catch(e){}
   return new Promise(res=>{let stopped=false;
    const stop=()=>{if(stopped)return;stopped=true;clearInterval(tick);recStop=null;softStopListening();
-    const fin=blob=>{stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}res({fr,blob})};
+    const fin=blob=>{const state=ctx.state;stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}res({fr,blob,peak:peak>0?Math.round(20*Math.log10(peak)):-99,state})};
     if(mr&&mr.state!=='inactive'){let d=false;const out=()=>{if(d)return;d=true;fin(chunks.length?new Blob(chunks,{type:mr.mimeType||'audio/mp4'}):null)};mr.onstop=out;try{mr.stop()}catch(e){out()}setTimeout(out,1500)}else fin(null)};
-   const tick=setInterval(()=>{an.getFloatTimeDomainData(buf);const f=yin(buf,ctx.sampleRate);fr.push(f);if(f>0){heard=true;quiet=0}else if(heard)quiet++;
+   const tick=setInterval(()=>{an.getFloatTimeDomainData(buf);let r=0;for(let q=0;q<buf.length;q+=4)r+=buf[q]*buf[q];r=Math.sqrt(r/(buf.length/4));if(r>peak)peak=r;const f=yin(buf,ctx.sampleRate);fr.push(f);if(f>0){heard=true;quiet=0}else if(heard)quiet++;
     if(onFrame)onFrame(fr);if(performance.now()-t0>maxMs||(heard&&quiet>gap))stop()},25);
    recStop=stop})})();
- return Promise.all([srP,recP]).then(([sr,rec])=>{if(sr&&sr.err&&rec&&!rec.err&&(sr.err==='aborted'||sr.err==='audio-capture'))comboFail();else if(sr&&sr.heard&&rec&&!rec.err)comboFails=0;return{sr,rec,usedSR:useSR}})}
+ return Promise.all([srP,recP]).then(([sr,rec])=>{if(useSR&&rec&&!rec.err&&rec.peak<-60)comboFail();else if(sr&&sr.err&&rec&&!rec.err&&(sr.err==='aborted'||sr.err==='audio-capture'))comboFail();else if(sr&&sr.heard&&rec&&!rec.err)comboFails=0;return{sr,rec,usedSR:useSR}})}
 // two failed takes in a row (not one: leaving a card mid-take also interrupts recognition)
 let comboFails=0;function comboFail(){if(++comboFails>=2)setCombo(true)}
 function setCombo(bad){comboFails=0;comboBad=bad;try{bad?localStorage.setItem('cl-local.nocombo','1'):localStorage.removeItem('cl-local.nocombo')}catch(e){}}
@@ -955,9 +958,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.8.2";
+const APP_RELEASE="1.8.3";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612011534";
+const APP_VERSION="202612011547";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
