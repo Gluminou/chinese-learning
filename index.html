@@ -148,6 +148,11 @@ canvas.pitch{width:100%;height:200px;background:var(--paper);border:1px solid va
 .mic.rec{animation:pulse 1s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 12px color-mix(in srgb,var(--accent) 25%,transparent)}}
 .heard{font-family:var(--han);font-size:20px}
+.diff{display:flex;flex-direction:column;gap:6px;text-align:left;align-self:stretch}.diff .zh{font-size:24px}
+ruby.miss{outline:2px solid var(--bad);outline-offset:1px;border-radius:4px;background:color-mix(in srgb,var(--bad) 14%,transparent)}
+.ex{border-width:2px}.ex.st-ok{border-color:var(--ok)}.ex.st-part{border-color:var(--t2)}.ex.st-new{border-color:var(--bad)}
+body.sub #app-sync,body.sub #app-updates{display:none}
+.bub.at{outline:2px dashed var(--accent);outline-offset:2px}
 .match-a{display:grid;gap:6px}
 .letters{display:flex;gap:6px;flex-wrap:wrap}
 .letters .btn{width:44px;padding:0}
@@ -237,18 +242,17 @@ function voice(){const l=zhVoices();if(!l.length)return null;const w=localStorag
 // tap; it waits a moment only to clear a sentence still being read (some browsers drop a speak()
 // that follows cancel() straight away).
 let ttsUnlocked=false;
-// iPhone: the page's sound normally follows the silent switch; 'playback' asks for the media behaviour
-// (Safari 17+). The book's recordings always play; the device voice may still stay silent in silent mode.
+// iPhone: the device voice follows the silent switch, the book's recordings don't. The page leaves the
+// audio session alone: forcing it to 'playback' (1.4.2) stopped the microphone from working.
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function audioPlayback(){try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}}
-function unlockAudio(){audioPlayback();if(ttsUnlocked)return;ttsUnlocked=true;
+function unlockAudio(){if(ttsUnlocked)return;ttsUnlocked=true;
  try{if(hasTTS){loadVoices();const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='zh-CN';speechSynthesis.speak(u)}}catch(e){}
  try{if(typeof player!=='undefined'&&!player.src){player.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';player.muted=true;const p=player.play();if(p)p.then(()=>{player.pause();player.muted=false}).catch(()=>{player.muted=false})}}catch(e){}}
 ['pointerdown','touchend','click','keydown'].forEach(ev=>window.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
 // lastSpeak: what the device reported for the last sentence (for Settings).
 let lastSpeak=null;
 function speak(text,rate,v,plain){return new Promise(res=>{
- if(!hasTTS){res(false);return}audioPlayback();if(!voices.length)loadVoices();const vv=v||voice();
+ if(!hasTTS){res(false);return}if(!voices.length)loadVoices();const vv=v||voice();
  if(!vv&&voices.length){res(false);return} // never read Chinese with another language's voice
  const busy=speechSynthesis.speaking||speechSynthesis.pending;if(busy)try{speechSynthesis.cancel()}catch(e){}
  const u=new SpeechSynthesisUtterance(sayText(text));u.lang=vv&&vv.lang?vv.lang.replace('_','-'):'zh-CN';if(vv&&!plain)u.voice=vv;u.rate=rate||S().rate;
@@ -302,7 +306,7 @@ function playClip(url,[a,b]){stopClip();return new Promise(async res=>{
  const tick=()=>{if(done)return;if(player.currentTime>=b||player.ended)fin(true);else requestAnimationFrame(tick)};requestAnimationFrame(tick);
  setTimeout(()=>fin(true),(b-a)*1000+3000)})}
 // A text line: the book's recording when there is one (and it's switched on), otherwise the device's voice.
-async function sayLine(T,x){if(S().book&&hasClip(T,x)){const u=await trackURL(T.cd);if(u&&await playClip(u,x.clip))return 'book'}await speak(x.t);return 'voice'}
+async function sayLine(T,x,alive){if(S().book&&hasClip(T,x)){const u=await trackURL(T.cd);if(alive&&!alive())return 'stopped';if(u&&await playClip(u,x.clip))return 'book'}if(alive&&!alive())return 'stopped';await speak(x.t);return 'voice'}
 // Pitch of a cut of the recording, for the tone trainer.
 async function clipFrames(n,clip){const f=trackFile(n);if(!f)return null;
  if(!trackBufs[f]){const b=await trackBlob(f);if(!b)return null;const Ctx=window.OfflineAudioContext||window.webkitOfflineAudioContext;const ctx=new Ctx(1,1,44100);trackBufs[f]=await ctx.decodeAudioData(await b.arrayBuffer())}
@@ -313,39 +317,69 @@ if(!syncKey()){try{caches.delete(ACACHE)}catch(e){}}
 /* ---------- microphone: the device listens ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let listening=null;
-function listen(){return new Promise((res,rej)=>{if(!SR){rej('none');return}
- const r=new SR();r.lang='zh-CN';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;const got=[];let failed=null;
- r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript)};r.onerror=e=>{failed=e.error||'error'};
- r.onend=()=>{listening=null;if(failed&&!got.length)rej(failed);else res(got)};
- try{r.start();listening=r}catch(e){rej('start')}setTimeout(()=>{try{r.stop()}catch(e){}},10000)})}
-function stopAll(){if(listening)try{listening.stop()}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
+// Speech recognition on iPhone can hang (no result, no end) or fail after audio has played. So: audio is
+// stopped first and given a moment to let go of the microphone; listening stops after 7 s; if the
+// engine still hasn't answered after 10 s it's aborted, and recognition is left aside for this visit
+// (the speaking blocks then record you instead).
+let srBroken=false;
+const SR_BREAKS=['timeout','audio-capture','service-not-allowed','start','network'];
+function listen(){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');return}
+ let r;try{r=new SR()}catch(e){srBroken=true;rej('start');return}
+ r.lang='zh-CN';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;const got=[];let failed=null,settled=false,w1,w2;
+ const end=(ok,v)=>{if(settled)return;settled=true;clearTimeout(w1);clearTimeout(w2);listening=null;if(ok)res(v);else{if(SR_BREAKS.includes(v))srBroken=true;rej(v)}};
+ r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript);if(got.length)try{r.stop()}catch(e){}};
+ r.onerror=e=>{failed=e.error||'error'};
+ r.onend=()=>{if(failed&&!got.length)end(false,failed);else end(true,got)};
+ setTimeout(()=>{if(settled)return;try{r.start();listening=r}catch(e){end(false,'start');return}
+  w1=setTimeout(()=>{try{r.stop()}catch(e){}},7000);
+  w2=setTimeout(()=>{try{r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},10000)},250)})}
+function stopListening(){if(listening){const r=listening;listening=null;try{r.abort()}catch(e){}}}
+function stopAll(){stopListening();if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
 const cleanZh=s=>String(s).replace(/[^㐀-鿿0-9a-z]/gi,'').toLowerCase();
 function lev(a,b){const m=[...a],n=[...b];let p=Array.from({length:n.length+1},(_,i)=>i);for(let i=1;i<=m.length;i++){const c=[i];for(let j=1;j<=n.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(m[i-1]===n[j-1]?0:1));p=c}return p[n.length]}
+// Pinyin of single characters, from everything in the lessons: shows what the device heard with pinyin.
+let PYMAP=null;
+function pyOf(c){if(!PYMAP){PYMAP={};const walk=o=>{if(!o||typeof o!=='object')return;if(Array.isArray(o)){o.forEach(walk);return}
+  if(typeof o.t==='string'&&typeof o.py==='string')try{align(o.t,o.py).forEach(a=>{const h=[...a.c].filter(c=>HAN.test(c));if(h.length===1&&a.p&&!PYMAP[h[0]])PYMAP[h[0]]=a.p})}catch(e){}
+  for(const k in o)if(o[k]&&typeof o[k]==='object')walk(o[k])};walk(C&&C.lessons)}return PYMAP[c]||''}
+const zhGuess=(t,cls='')=>`<span class="zh ${cls}">${[...String(t)].map(c=>HAN.test(c)?(pyOf(c)?`<ruby class="t${toneOf(pyOf(c))}">${esc(c)}<rt>${esc(pyOf(c))}</rt></ruby>`:`<ruby>${esc(c)}<rt>?</rt></ruby>`):`<span>${esc(c)}</span>`).join('')}</span>`;
+// Longest common subsequence of characters: which characters of the target were heard.
+function lcsMarks(a,b){const A=[...a],B=[...b],n=A.length,m=B.length,d=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+ for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)d[i][j]=A[i]===B[j]?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
+ const ma=new Array(n).fill(false),mb=new Array(m).fill(false);let i=0,j=0;while(i<n&&j<m){if(A[i]===B[j]){ma[i]=mb[j]=true;i++;j++}else if(d[i+1][j]>=d[i][j+1])i++;else j++}return[ma,mb]}
+// The target with each character marked heard (normal) or missed (red box), and what was heard.
+function diffView(x,said){const tc=[...String(x.t)].filter(c=>HAN.test(c)),hc=[...String(said||'')].filter(c=>HAN.test(c));const [ma,mb]=lcsMarks(tc,hc);let k=0,miss=[];
+ const tgt=`<span class="zh">${align(x.t,x.py).map(a=>{if(a.p==null)return `<span>${esc(a.c)}</span>`;const chars=[...a.c];const bad=chars.some(c=>HAN.test(c)&&!ma[k++]);if(bad)miss.push(a);return `<ruby class="t${toneOf(a.p)} ${bad?'miss':''}">${esc(a.c)}<rt>${esc(a.p)}</rt></ruby>`}).join('')}</span>`;
+ let h=0;const heard=said?`<span class="zh">${[...said].map(c=>{if(!HAN.test(c))return `<span>${esc(c)}</span>`;const extra=!mb[h++];const p=pyOf(c);return `<ruby class="${p?'t'+toneOf(p):''} ${extra?'miss':''}">${esc(c)}<rt>${esc(p||'?')}</rt></ruby>`}).join('')}</span>`:'<span class="muted">nothing</span>';
+ return `<div class="diff"><div><span class="muted small">Heard</span> ${heard}</div><div><span class="muted small">Expected</span> ${tgt}</div>${miss.length?`<div class="small">Check: ${miss.map(a=>`<b>${esc(a.c)} (${pyHTML(a.p)})</b>`).join(', ')}. Listen with 🔊, then try again.</div>`:''}</div>`}
 function judge(heard,targets){let best=0,said=heard[0]||'',which=0;
  targets.forEach((t,ti)=>{const tc=cleanZh(t);for(const h of heard){const c=cleanZh(h);if(!c)continue;let s=c===tc?1:1-lev(c,tc)/Math.max([...c].length,[...tc].length);if(c.includes(tc)&&tc.length>1)s=Math.max(s,.95);if(s>best){best=s;said=h;which=ti}}});
  return{score:best,said,which}}
-const micError=e=>e==='not-allowed'||e==='service-not-allowed'?'The microphone is blocked. Allow it in the browser settings, then try again.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':'I couldn\'t listen. Try again.';
+const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
 const canRecord=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
 let recStop=null;
 async function recordClip(ms=4000){const st=await navigator.mediaDevices.getUserMedia({audio:true});const mr=new MediaRecorder(st),ch=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};
- return new Promise(res=>{mr.onstop=()=>{recStop=null;st.getTracks().forEach(t=>t.stop());res(URL.createObjectURL(new Blob(ch,{type:mr.mimeType||'audio/mp4'})))};mr.start();recStop=()=>{if(mr.state!=='inactive')mr.stop()};setTimeout(()=>recStop&&recStop(),ms)})}
+ return new Promise(res=>{let fin=false;const out=()=>{if(fin)return;fin=true;recStop=null;st.getTracks().forEach(t=>t.stop());res(URL.createObjectURL(new Blob(ch,{type:mr.mimeType||'audio/mp4'})))};
+  mr.onstop=out;mr.start();recStop=()=>{if(mr.state!=='inactive')try{mr.stop()}catch(e){}setTimeout(out,1500)};setTimeout(()=>recStop&&recStop(),ms)})}
 
 /* A speaking block: 🎤 listens and checks against the expected sentences; without speech
    recognition, ⏺ records you so you can compare with 🔊, and you say whether it was right. */
 function speakBlock(el,expect,done){
- const targets=expect.map(x=>x.t);let tries=0;
- const draw=(msg,state)=>{el.innerHTML=`${SR?`<button class="mic" id="sb-mic" aria-label="Speak">🎤</button>`:canRecord?`<button class="mic" id="sb-rec" aria-label="Record">⏺</button>`:''}
-  <div class="center" style="display:flex;flex-direction:column;gap:6px">${msg||`<span class="muted small">${SR?'Tap 🎤 and speak':'Record yourself, listen, then say how it went'}</span>`}</div>
-  <div class="row" style="justify-content:center">${state==='ok'?'<button class="btn main" id="sb-next">Next ›</button>':`${tries?'<button class="btn" id="sb-self">I said it right ✓</button>':''}<button class="btn ghost" id="sb-skip">Skip</button>`}</div>`;
+ const targets=expect.map(x=>x.t);let tries=0,mode=SR&&!srBroken?'sr':canRecord?'rec':'';
+ const draw=(msg,state)=>{if(mode==='sr'&&srBroken)mode=canRecord?'rec':'';
+  el.innerHTML=`${mode==='sr'?`<button class="mic" id="sb-mic" aria-label="Speak">🎤</button>`:mode==='rec'?`<button class="mic" id="sb-rec" aria-label="Record">⏺</button>`:''}
+  <div class="center" style="display:flex;flex-direction:column;gap:6px">${msg||`<span class="muted small">${mode==='sr'?'Tap 🎤 and speak':mode==='rec'?'Tap ⏺, speak, then listen to yourself and compare with 🔊':'This device can\'t listen or record: say it out loud, then tick.'}</span>`}</div>
+  <div class="row" style="justify-content:center">${state==='ok'?'<button class="btn main" id="sb-next">Next ›</button>':`${tries||!mode?'<button class="btn" id="sb-self">I said it right ✓</button>':''}${mode==='sr'&&tries&&canRecord?'<button class="btn ghost" id="sb-torec">⏺ Record instead</button>':''}<button class="btn ghost" id="sb-skip">Skip</button>`}</div>`;
   const m=$('sb-mic');if(m)m.onclick=go1;const r=$('sb-rec');if(r)r.onclick=rec1;
-  const n=$('sb-next');if(n)n.onclick=()=>done(true,tries);const sf=$('sb-self');if(sf)sf.onclick=()=>done(true,tries,true);
-  const sk=$('sb-skip');if(sk)sk.onclick=()=>done(false,tries)};
- async function go1(){tries++;stopAll();$('sb-mic').classList.add('rec');
-  try{const heard=await listen();const j=judge(heard,targets);const ok=j.score>=.8;
-   draw(`<div class="heard ${ok?'okc':'badc'}">${ok?'✓':'✗'} ${esc(j.said||'…')}</div><span class="muted small">${ok?'Well said.':'Not quite. Listen with 🔊 and try again.'}</span>`,ok?'ok':'');if(ok)beep(true)}
-  catch(e){draw(`<span class="warn">${esc(micError(e))}</span>`,'')}}
- async function rec1(){tries++;const b=$('sb-rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>recStop&&recStop();
-  try{const url=await recordClip(5000);draw(`<audio controls src="${url}" style="width:100%"></audio>`,'')}catch(e){draw(`<span class="warn">${esc(micError('not-allowed'))}</span>`,'')}}
+  const n=$('sb-next');if(n)n.onclick=()=>done(true,tries);const sf=$('sb-self');if(sf)sf.onclick=()=>{stopAll();done(true,tries,true)};
+  const tr=$('sb-torec');if(tr)tr.onclick=()=>{mode='rec';draw()};
+  const sk=$('sb-skip');if(sk)sk.onclick=()=>{stopAll();done(false,tries)}};
+ async function go1(){tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');b.onclick=()=>stopListening();
+  try{const heard=await listen();const j=judge(heard,targets);const ok=j.score>=.8;if(!cleanZh(j.said)){draw(`<span class="warn">${micError('no-speech')}</span>`,'');return}const x=expect[j.which]||expect[0];
+   draw(ok?`<div class="heard okc">✓ ${zhGuess(j.said)}</div><span class="muted small">Well said.</span>`:`<div class="heard badc">✗</div>${x?diffView(x,j.said):''}`,ok?'ok':'');if(ok)beep(true)}
+  catch(e){draw(`<span class="warn">${micError(e)}</span>`,'')}}
+ async function rec1(){tries++;stopAll();const b=$('sb-rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>recStop&&recStop();
+  try{const url=await recordClip(5000);draw(`<audio controls src="${url}" style="width:100%"></audio><span class="muted small">Compare with 🔊, then say how it went.</span>`,'')}catch(e){draw(`<span class="warn">${micError('not-allowed')}</span>`,'')}}
  draw();return{retry:()=>{tries=0;draw()}}}
 
 /* ---------- little sounds ---------- */
@@ -385,6 +419,8 @@ function go(h){if(location.hash===h||(h===''&&!location.hash))route();else locat
 let leave=null;
 function route(){if(leave){try{leave()}catch(e){}leave=null}stopAll();if(!C)return;applyS();
  const [a,b,c]=location.hash.replace(/^#/,'').split('/').map(decodeURIComponent);window.scrollTo(0,0);
+ // sync and updates only on the main menu
+ const sub=(a==='lesson'||a==='write'||a==='ex'||a==='tones')&&!!lesson(b)||a==='review'||a==='settings';document.body.classList.toggle('sub',sub);
  if(a==='lesson'&&lesson(b))lessonView(b,c||'text');
  else if(a==='review')review(b||null);
  else if(a==='write'&&lesson(b))writing(b,c);
@@ -427,14 +463,27 @@ function lessonView(id,tab){const L=lesson(id),m=meta(id),s=S();
 
 function toggles(el,redraw){const s=S();el.innerHTML=`<div class="row"><button class="btn ${s.pinyin?'on':''}" id="tp">Pinyin</button><button class="btn ${s.showMean!==false?'on':''}" id="tm">Meaning</button><button class="btn ${s.colours?'on':''}" id="tc">Tone colours</button></div>`;
  $('tp').onclick=()=>{setS('pinyin',!S().pinyin);redraw()};$('tm').onclick=()=>{setS('showMean',S().showMean===false);redraw()};$('tc').onclick=()=>{setS('colours',!S().colours);redraw()}}
-function texts(L,el){const s=S();
- el.innerHTML=`<div id="tg"></div><p class="warn small" id="anote" hidden></p>${(L.texts||[]).map(T=>`<div class="card ${s.pinyin?'':'nopy'} ${s.showMean===false?'nomean':''}"><div class="row" style="justify-content:space-between"><h3>Text ${T.n} <span class="pill">page ${T.page}</span> ${T.lines.some(x=>hasClip(T,x))&&s.book?'<span class="pill">🎧 book recording</span>':''}</h3><button class="btn" data-play="${T.id}">▶ Play all</button></div>
+function texts(L,el){const s=S();if(leave){try{leave()}catch(e){}leave=null}stopAll();
+ el.innerHTML=`<div id="tg"></div><p class="warn small" id="anote" hidden></p>${(L.texts||[]).map(T=>`<div class="card ${s.pinyin?'':'nopy'} ${s.showMean===false?'nomean':''}"><div class="row" style="justify-content:space-between"><h3>Text ${T.n} <span class="pill">page ${T.page}</span> ${T.lines.some(x=>hasClip(T,x))&&s.book?'<span class="pill">🎧 book recording</span>':''}</h3><span class="row" style="gap:6px"><button class="btn" data-stop="${T.id}" hidden aria-label="Stop">■</button><button class="btn" data-play="${T.id}">▶ Play all</button></span></div>
   <div class="lines ${T.kind==='passage'?'passage':''}">${T.lines.map((x,i)=>`${x.part&&(i===0||T.lines[i-1].part!==x.part)?`<div class="pill" style="align-self:flex-start">${'①②③④⑤'[x.part-1]||x.part}</div>`:''}<div class="line ${x.who==='B'?'B':''}">${x.who?`<span class="who">${esc(x.who)}</span>`:''}<div class="bub" data-line="${T.id}:${i}">${zh(x.t,x.py)}<div class="mean small">${esc(M(x))}</div></div></div>`).join('')}</div></div>`).join('')}`;
  toggles($('tg'),()=>texts(L,el));
  const note=src=>{const n=$('anote');if(!n)return;if(src==='voice'&&S().book&&audioNote){n.hidden=false;n.textContent=audioNote==='key'?'The book recording needs this device to be connected with its key. Using the device voice.':audioNote==='net'?'Offline: the book recording isn\'t on this device yet. Using the device voice.':'Couldn\'t open the book recording. Using the device voice.'}};
- el.querySelectorAll('[data-line]').forEach(b=>b.onclick=async()=>{const [tid,i]=b.dataset.line.split(':');const T=L.texts.find(t=>t.id===tid);note(await sayLine(T,T.lines[+i]))});
- el.querySelectorAll('[data-play]').forEach(b=>b.onclick=async()=>{const T=L.texts.find(t=>t.id===b.dataset.play);let stop=false;leave=()=>{stop=true};
-  for(let i=0;i<T.lines.length&&!stop;i++){const bub=el.querySelector(`[data-line="${T.id}:${i}"]`);bub.classList.add('playing');note(await sayLine(T,T.lines[i]));bub.classList.remove('playing');await new Promise(r=>setTimeout(r,450))}})}
+ // Reading a whole text: ▶ plays from the start (or from where it was paused), ⏸ pauses, ■ stops.
+ // Tapping a line while a text is being read (or paused) carries on from that line.
+ const RD={};const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const mark=(T,i,cls,on)=>{const b=el.querySelector(`[data-line="${T.id}:${i}"]`);if(b)b.classList.toggle(cls,on)};
+ const label=T=>{const r=RD[T.id],b=el.querySelector(`[data-play="${T.id}"]`),x=el.querySelector(`[data-stop="${T.id}"]`);if(!b)return;
+  b.textContent=r.run?'⏸ Pause':r.i>0?'▶ Resume':'▶ Play all';if(x)x.hidden=!(r.run||r.i>0);el.querySelectorAll(`[data-line^="${T.id}:"]`).forEach(q=>q.classList.remove('at'));if(!r.run&&r.i>0)mark(T,r.i,'at',true)};
+ const halt=T=>{const r=RD[T.id];r.tok++;r.run=false;stopAll();T.lines.forEach((x,i)=>mark(T,i,'playing',false))};
+ async function run(T){Object.values(RD).forEach(o=>{if(o.run&&o.T!==T)halt(o.T),label(o.T)});const r=RD[T.id];const tok=++r.tok;r.run=true;label(T);
+  while(r.i<T.lines.length&&r.tok===tok){const i=r.i;mark(T,i,'playing',true);const src=await sayLine(T,T.lines[i],()=>r.tok===tok);mark(T,i,'playing',false);if(r.tok!==tok)return;note(src);r.i++;await wait(450)}
+  if(r.tok===tok){r.run=false;r.i=0;label(T)}}
+ (L.texts||[]).forEach(T=>{RD[T.id]={T,i:0,run:false,tok:0}});leave=()=>{Object.values(RD).forEach(r=>{r.tok++;r.run=false})};
+ el.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>{const T=L.texts.find(t=>t.id===b.dataset.play),r=RD[T.id];if(r.run){halt(T);label(T)}else run(T)});
+ el.querySelectorAll('[data-stop]').forEach(b=>b.onclick=()=>{const T=L.texts.find(t=>t.id===b.dataset.stop),r=RD[T.id];halt(T);r.i=0;label(T)});
+ el.querySelectorAll('[data-line]').forEach(b=>b.onclick=async()=>{const [tid,i]=b.dataset.line.split(':');const T=L.texts.find(t=>t.id===tid),r=RD[tid];
+  if(r.run||r.i>0){halt(T);r.i=+i;run(T);return}
+  stopAll();note(await sayLine(T,T.lines[+i]))})}
 function wordList(L,el){const s=S(),db=srs();
  const row=w=>`<div class="word" data-say="${esc(w.t)}"><span class="dot ${wordState(w,db)}" title="${wordState(w,db)==='k'?'reads well':wordState(w,db)?'learning':'new'}"></span>${zh(w.t,w.py)}<span class="tx"><b class="small">${pyHTML(w.py)}</b><div class="mean">${esc(M(w))}</div></span>${w.flag?`<img class="flagsm" alt="" src="https://flagcdn.com/w80/${w.flag.toLowerCase()}.png">`:''}</div>`;
  el.innerHTML=`<div class="words">${L.words.map(row).join('')}</div>
@@ -482,7 +531,7 @@ function writing(id,exId){const L=lesson(id);const s=S();
  const ce=exId&&exById(L,exId);const src=ce&&ce.kind==='chars'?(L.chars||[]):words(L,s.extra).concat(L.chars||[]);
  const items=[];const seen=new Set();for(const w of src){align(w.t,w.py).forEach(a=>{const ch=[...a.c].filter(c=>HAN.test(c));ch.forEach((c,ci)=>{if(seen.has(c))return;seen.add(c);items.push({c,p:ci===0?a.p:'',w})})})}
  header('✍️ Writing',exId?'#ex/'+id:'#lesson/'+id);if(typeof HanziWriter==='undefined'){view().innerHTML='<p class="warn">The writing tool didn\'t load. Reload the page.</p>';return}
- let i=0,writer=null,mistakes=0;const log=store.get('cl.write',{});
+ let i=0,writer=null,mistakes=0;const log=store.get('cl.write',{});const good={};
  const draw=()=>{const it=items[i];mistakes=0;
   view().innerHTML=`<div class="progress">${i+1} / ${items.length}</div><div class="card center"><div>${zh(it.w.t,it.w.py)} <span class="mean">${esc(M(it.w))}</span></div>
    <div class="py" style="font-size:22px">${pyHTML(it.p||'')}</div><div class="grid" id="hw"></div><div id="wmsg" class="muted small">Write the character, stroke by stroke</div>
@@ -491,10 +540,10 @@ function writing(id,exId){const L=lesson(id);const s=S();
   writer=HanziWriter.create('hw',it.c,{width:size,height:size,padding:12,showCharacter:false,showOutline:true,strokeColor:getComputedStyle(document.body).getPropertyValue('--ink').trim()||'#222',
    outlineColor:'rgba(140,130,115,.25)',drawingColor:getComputedStyle(document.body).getPropertyValue('--accent').trim()||'#B8322A',highlightColor:'#23895A',showHintAfterMisses:3,
    onLoadCharDataError:()=>{$('wmsg').innerHTML='<span class="warn">Couldn\'t load this character\'s strokes. Check the connection.</span>'}});
-  const quiz=()=>writer.quiz({onMistake:()=>{mistakes++},onComplete:d=>{const ok=d.totalMistakes<=2;const e=log[it.c]||{n:0,ok:0};e.n++;if(ok)e.ok++;log[it.c]=e;store.set('cl.write',log);
+  const quiz=()=>writer.quiz({onMistake:()=>{mistakes++},onComplete:d=>{const ok=d.totalMistakes<=2;good[it.c]=ok;const e=log[it.c]||{n:0,ok:0};e.n++;if(ok)e.ok++;log[it.c]=e;store.set('cl.write',log);
    $('wmsg').innerHTML=ok?`<span class="okc">✓ Written${d.totalMistakes?` (${d.totalMistakes} slip${d.totalMistakes>1?'s':''})`:''}</span>`:`<span class="badc">${d.totalMistakes} mistakes: watch ▶ and try again</span>`;beep(ok);speak(it.c)}});
   quiz();$('anim').onclick=()=>writer.animateCharacter({onComplete:()=>quiz()});$('again').onclick=()=>{writer.hideCharacter();quiz()};
-  $('nxt').onclick=()=>{if(i<items.length-1){i++;draw()}else go(exId?'#ex/'+id:'#lesson/'+id)}};
+  $('nxt').onclick=()=>{if(i<items.length-1){i++;draw()}else{if(ce)saveEx(ce.id,`${items.filter(x=>good[x.c]).length}/${items.length}`);go(exId?'#ex/'+id:'#lesson/'+id)}}};
  draw()}
 
 /* ---------- tones: pitch of your voice against the tone shapes ---------- */
@@ -517,7 +566,9 @@ function fixOctaves(f){const out=f.slice();let prev=0,gap=0;for(let i=0;i<out.le
  if(prev){const r=v/prev;if(r>1.6&&Math.abs(v/2/prev-1)<Math.abs(r-1))out[i]=v/2;else if(r<.62&&Math.abs(v*2/prev-1)<Math.abs(r-1))out[i]=v*2}prev=out[i]}return out}
 function smooth(f){f=fixOctaves(f);const out=f.slice();for(let i=2;i<f.length-2;i++){const w=[f[i-2],f[i-1],f[i],f[i+1],f[i+2]].filter(x=>x>0).sort((a,b)=>a-b);if(f[i]>0&&w.length)out[i]=w[Math.floor(w.length/2)]}return out}
 function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0;header('〰️ Tones',exId?'#lesson/'+id+'/ex':'#lesson/'+id);
- let last=null;
+ let last=null;const good={};
+ // an item reads well when every syllable's estimated tone is the expected one (neutral ones aside)
+ const right=(it,v)=>{if(!v)return false;const want=targets(it.py).map(t=>t==='3h'?3:t);return v.parts.every((p,k)=>want[k]===5||p===want[k])};
  const draw=()=>{const it=items[i];const tg=targets(it.py);
   view().innerHTML=`<div class="progress">${i+1} / ${items.length}</div><div class="card center">${zh(it.t,it.py,'big')}${it.m?`<div class="mean">${esc(it.m)}</div>`:''}
    ${tg.some((x,k)=>(x==='3h'?3:x)!==toneOf(syls(it.py)[k]))?`<div class="small muted">Said as: ${syls(it.py).map((s,k)=>tg[k]===2&&toneOf(s)===3?`<b>${esc(bare(s).replace(/[aeiouü]/,ch=>({a:'á',e:'é',i:'í',o:'ó',u:'ú','ü':'ǘ'})[ch]))}</b>`:esc(s)).join(' ')}</div>`:''}
@@ -529,7 +580,7 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
    <p class="muted small" style="margin:0">Listen 🔊, then tap 🎤 and say it once. The grey bands are the tone shapes; your pitch is drawn on top. The tone under each syllable is the app's estimate.</p></div>`;
   wireSay(view());plot(it,null);$('model').onclick=()=>it.T?sayLine(it.T,it.x):speak(it.t);
   if(it.T&&hasClip(it.T,it.x)&&S().book&&!it.model)clipFrames(it.T.cd,it.x.clip).then(fr=>{if(!fr)return;const r=analyse(it,fr);if(r){it.model=r.lv;if(items[i]===it&&!$('rec').classList.contains('rec'))plot(it,null)}}).catch(()=>{});
-  $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else go('#lesson/'+id)};$('prev').onclick=()=>{i--;last=null;draw()};
+  $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else{const ce=exId&&exById(L,exId);if(ce)saveEx(ce.id,`${items.filter((x,k)=>good[k]).length}/${items.length}`);go(exId?'#lesson/'+id+'/ex':'#lesson/'+id)}};$('prev').onclick=()=>{i--;last=null;draw()};
   $('play').onclick=()=>{if(last)new Audio(last).play()}};
  async function record(it){stopAll();const b=$('rec');let stream;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}catch(e){$('vd').innerHTML=`<span class="warn">${esc(micError('not-allowed'))}</span>`;return}
@@ -540,7 +591,7 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
    plot(it,fr);if(performance.now()-t0>4500||(heard&&quiet>22))stop()},25);
   const stop=()=>{if(stopped)return;stopped=true;clearInterval(tick);recStop=null;b.classList.remove('rec');b.textContent='🎤';
    if(mr&&mr.state!=='inactive'){mr.onstop=()=>{last=URL.createObjectURL(new Blob(chunks,{type:mr.mimeType||'audio/mp4'}));const p=$('play');if(p)p.hidden=false};mr.stop()}
-   stream.getTracks().forEach(t=>t.stop());ctx.close();const v=analyse(it,fr);plot(it,fr,v)};
+   stream.getTracks().forEach(t=>t.stop());ctx.close();const v=analyse(it,fr);if(items[i]===it)good[i]=good[i]||right(it,v);plot(it,fr,v)};
   recStop=stop;b.onclick=stop}
  draw()}
 // Voiced frames → levels 1..5 around your own median (about 3 semitones a level), cut into one part per syllable.
@@ -574,8 +625,11 @@ const KIND={flags:'Flags',pictures:'Pictures',meanings:'Meanings',qa:'Speaking',
 const LISTEN=['tonePairs','toneMarks','listenGrid','listenChoice','listenMatch'];
 const NEEDS=e=>e.needs==='audio'||e.needs==='script'||(LISTEN.includes(e.kind)&&!trackFile(e.cd));
 function exList(L,el){const done=store.get('cl.ex',{});
- el.innerHTML=`<div class="exlist">${(L.exercises||[]).map(e=>{const d=done[e.id];return `<button class="ex ${NEEDS(e)?'off':''}" data-ex="${e.id}"><span class="n">${e.n}</span><span class="tx"><b>${esc(M(e))}</b><div class="muted small">${KIND[e.kind]||e.kind} · page ${e.page}${NEEDS(e)?' · needs the recording':''}${d?` · best ${d.best}`:''}</div></span><span>›</span></button>`}).join('')}</div>`;
+ el.innerHTML=`<div class="exlist">${(L.exercises||[]).map(e=>{const d=done[e.id];return `<button class="ex ${NEEDS(e)?'off':''} st-${exState(d)}" data-ex="${e.id}" title="${exState(d)==='ok'?'done well':exState(d)==='part'?'done, not yet well':'not started'}"><span class="n">${e.n}</span><span class="tx"><b>${esc(M(e))}</b><div class="muted small">${KIND[e.kind]||e.kind} · page ${e.page}${NEEDS(e)?' · needs the recording':''}${d?` · best ${d.best}`:''}</div></span><span>›</span></button>`}).join('')}</div>`;
  el.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>go('#ex/'+L.id+'/'+b.dataset.ex))}
+// Exercise state for the list: ok (best score at least 80 %, or a done activity), part (done below that),
+// new (never done).
+function exState(d){if(!d||!d.best)return 'new';if(d.best==='done')return 'ok';const [a,b]=String(d.best).split('/').map(Number);return b>0&&a/b>=.8?'ok':'part'}
 function saveEx(id,score){const d=store.get('cl.ex',{});const o=d[id]||{best:'',n:0};o.n++;o.last=score;o.date=today();const num=s=>+String(s).split('/')[0]||0;if(!o.best||num(score)>=num(o.best))o.best=score;d[id]=o;store.set('cl.ex',d)}
 function exercise(id,exId){const L=lesson(id),e=exById(L,exId);if(!e){lessonView(id,'ex');return}
  header(`${e.n}. ${esc(KIND[e.kind]||'Exercise')}`,'#lesson/'+id+'/ex');
@@ -592,13 +646,22 @@ function exercise(id,exId){const L=lesson(id),e=exById(L,exId);if(!e){lessonView
  const steps=drillSteps(L,e);if(steps)return drill(L,e,steps)}
 function flagPool(L,e){if(e.items)return e.items;const [a,b]=String(e.ref||'').replace('extraWords:','').split('..');const x=L.extraWords||[];const i=x.findIndex(w=>w.id===a),j=x.findIndex(w=>w.id===b);return x.slice(i,j+1)}
 function flagQuiz(L,e){const pool=flagPool(L,e);const items=shuffle(pool);let i=0,ok=0;const s=S();
+ // exercises that ask you to say the answer get the microphone (when the device can listen)
+ const say=(e.kind==='flags'||e.kind==='pictures')&&!!SR&&!srBroken;
  const draw=()=>{if(i>=items.length)return end();const it=items[i];const opts=shuffle([it,...shuffle(pool.filter(x=>x!==it)).slice(0,3)]);
   const show=it.flag?`<img class="flagimg" alt="flag" src="https://flagcdn.com/w320/${it.flag.toLowerCase()}.png">`:it.emoji?`<div style="font-size:84px;line-height:1.2">${it.emoji}</div>`:`<div style="font-size:22px;font-weight:700">${esc(M(it))}</div>`;
   view().innerHTML=`<div class="progress">${i+1} / ${items.length} · ${esc(M(e))}</div>${e.about&&i===0?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}<div class="card center">${show}
-   <div class="choices ${s.pinyin?'':'nopy'}">${opts.map((o,k)=>`<button class="choice" data-k="${k}">${zh(o.t,o.py)}</button>`).join('')}</div><div id="fb"></div></div>`;
+   <div class="choices ${s.pinyin?'':'nopy'}">${opts.map((o,k)=>`<button class="choice" data-k="${k}">${zh(o.t,o.py)}</button>`).join('')}</div>${say?`<div class="row" style="justify-content:center" id="fq-say"><button class="mic" id="fq-mic" aria-label="Say it">🎤</button></div><div class="muted small" id="fq-msg">Say it with 🎤, or tap the answer.</div>`:''}<div id="fb"></div></div>`;
   view().querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const o=opts[+b.dataset.k],right=o===it;if(right)ok++;beep(right);
    view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(opts[+x.dataset.k]===it)x.classList.add('ok')});if(!right)b.classList.add('no');
-   speak(it.t);$('fb').innerHTML=`<div class="row" style="justify-content:center"><span class="mean">${esc(M(it))}</span>${sp(it.t)}<button class="btn main" id="nx">Next ›</button></div>`;wireSay($('fb'));$('nx').onclick=()=>{i++;draw()}})};
+   const fs=$('fq-say');if(fs)fs.remove();const fm=$('fq-msg');if(fm)fm.remove();stopListening();
+   speak(it.t);$('fb').innerHTML=`<div class="row" style="justify-content:center"><span class="mean">${esc(M(it))}</span>${sp(it.t)}<button class="btn main" id="nx">Next ›</button></div>`;wireSay($('fb'));$('nx').onclick=()=>{i++;draw()}});
+  const mic=$('fq-mic');const sayIt=async()=>{stopAll();mic.classList.add('rec');mic.onclick=()=>stopListening();
+   try{const heard=await listen();const j=judge(heard,opts.map(o=>o.t));
+    if(j.score>=.8){view().querySelector(`[data-k="${j.which}"]`).click();const m=$('fb');if(m)m.insertAdjacentHTML('afterbegin',`<div class="heard small">🎤 ${zhGuess(j.said)}</div>`);return}
+    $('fq-msg').innerHTML=cleanZh(j.said)?`I heard ${zhGuess(j.said)}: not one of the answers. Try again, or tap the answer.`:`<span class="warn">${micError('no-speech')}</span>`}
+   catch(x){$('fq-msg').innerHTML=`<span class="warn">${micError(x)}</span>`;if(srBroken){const fs=$('fq-say');if(fs)fs.remove()}}
+   const m2=$('fq-mic');if(m2){m2.classList.remove('rec');m2.onclick=sayIt}};if(mic)mic.onclick=sayIt};
  const end=()=>{saveEx(e.id,`${ok}/${items.length}`);endCard(ok,items.length,()=>flagQuiz(L,e),'#lesson/'+L.id+'/ex',e.then?`<p class="muted" style="margin:0">${esc(M(e.then))} ${zh(e.then.example.t,e.then.example.py)}</p>`:'')};draw()}
 // Listen and choose: the book's recording plays one of two words; you pick its pinyin.
 function pairEx(L,e){let i=0,ok=0;const back='#lesson/'+L.id+'/ex';
@@ -747,9 +810,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.4.2";
+const APP_RELEASE="1.5.0";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612010701";
+const APP_VERSION="202612010725";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

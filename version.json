@@ -1,10 +1,13 @@
 {
-  "v": "202612010701",
-  "version": "1.4.2",
+  "v": "202612010725",
+  "version": "1.5.0",
   "date": "2026-12-01",
   "notes": [
-    "Sound on iPhone: the page asks for media playback, so sound no longer follows the silent switch where Safari allows it",
-    "Device voice: a second try with the language alone when the chosen voice never starts",
-    "Settings: each Mandarin voice shows mainland or Taiwan and its quality, the report says whether the phone really read the last sentence, and an iPhone tip about silent mode"
+    "Exercises list: green border when done well (80 % or more), orange when done but not yet well, red when not started; writing and read-aloud exercises now count too",
+    "Say the country names and Say the following in Chinese: answer with the microphone, or tap",
+    "Speaking: when it's not right, the app shows what it heard next to what was expected, with the characters to check and their pinyin",
+    "Speaking on iPhone: listening stops by itself if the device hangs, the buttons stay usable, and Record instead is offered; the 1.4.2 audio setting that blocked the microphone is removed",
+    "Texts: Play all can be paused, resumed and stopped; tapping a line while reading carries on from there",
+    "Sync and updates only show on the main menu"
   ]
 }

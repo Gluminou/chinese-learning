@@ -82,6 +82,11 @@ const erhua = await page.evaluate(() => JSON.stringify(align('一点儿', 'yì d
 if (erhua !== '[{"c":"一","p":"yì"},{"c":"点儿","p":"diǎnr"}]') problems.push('align(): erhua not joined: ' + erhua);
 const sandhi = await page.evaluate(() => JSON.stringify(targets('nǐ hǎo')));
 if (sandhi !== '[2,3]') problems.push('targets(): 3rd+3rd should give [2,3], got ' + sandhi);
+// exercise states for the list borders, and the heard/expected comparison
+const st = await page.evaluate(() => [exState(null), exState({ best: '4/5' }), exState({ best: '3/5' }), exState({ best: 'done' }), exState({ best: '0/0' })].join(' '));
+if (st !== 'new ok part ok part') problems.push('exState(): got ' + st);
+const lm = await page.evaluate(() => JSON.stringify(lcsMarks([...'没去过'], [...'去国'])));
+if (lm !== '[[false,true,false],[true,false]]') problems.push('lcsMarks(): got ' + lm);
 await open('#settings', 'Meanings in');
 await br.close(); srv.close();
 errors.forEach(e => problems.push('JavaScript error: ' + e));
