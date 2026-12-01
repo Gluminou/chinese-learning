@@ -71,9 +71,9 @@ await open('#ex/L01/L01-e01', 'You say');
 for (const ex of JSON.parse(content).lessons[0].exercises) await open('#ex/L01/' + ex.id);
 const kinds = await page.evaluate(() => Object.keys(KIND));
 for (const ex of JSON.parse(content).lessons[0].exercises) if (!kinds.includes(ex.kind)) problems.push(`exercise kind "${ex.kind}" has no screen`);
-await open('#review', 'Show answer');
-await page.evaluate(() => document.getElementById('showb').click()); await page.waitForTimeout(150);
-await page.evaluate(() => document.querySelector('[data-r="3"]').click()); await page.waitForTimeout(150);
+// review: a new word is shown first ("Got it"), then comes back a few cards later as a test
+await open('#review', 'Got it');
+await page.evaluate(() => document.getElementById('nxb').click()); await page.waitForTimeout(150);
 const saved = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cl.srs') || '{}')).length);
 if (saved !== 1) problems.push(`review: expected 1 saved card, found ${saved}`);
 await open('#write/L01');

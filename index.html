@@ -193,7 +193,7 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Hong_Kong'}).for
 const HAN=/[㐀-鿿]/;
 
 /* ---------- settings ---------- */
-const DEF={meaning:'en',pinyin:true,showMean:true,colours:true,newPerDay:20,extra:false,rate:.8,book:true};
+const DEF={meaning:'en',pinyin:true,showMean:true,colours:true,newPerDay:20,extra:false,rate:.8,book:true,writeRecall:false};
 const S=()=>Object.assign({},DEF,store.get('cl.settings',{}));
 function setS(k,v){const s=store.get('cl.settings',{});s[k]=v;store.set('cl.settings',s);applyS()}
 function applyS(){const s=S();document.body.classList.toggle('nocol',!s.colours)}
@@ -390,7 +390,10 @@ let actx;function beep(ok){try{actx=actx||new(window.AudioContext||window.webkit
 /* ---------- spaced repetition (FSRS, vendor/ts-fsrs) ---------- */
 // One card per word and skill: read (characters → sound and meaning), listen (sound → meaning),
 // recall (meaning → characters). Listen and recall open once the word reads well (in review).
-const SKILLS=[['read','Read','See the characters, recall the sound and meaning'],['listen','Listen','Hear it, recall the meaning'],['recall','Recall','See the meaning, say and picture the characters']];
+// Each word has one card per skill, scheduled on its own. Cards test you and grade themselves; the
+// grade can be changed with one tap. 'recall' keeps its id (cards already scheduled) and is the
+// speaking card.
+const SKILLS=[['read','Read','See the characters: pick the meaning, then the tones'],['tones','Tones','See the characters: tap the tone of each syllable'],['listen','Listen','Hear it: pick the meaning'],['recall','Speak','See the meaning: say it in Chinese']];
 const HAS_FSRS=typeof FSRS!=='undefined';
 const sched=HAS_FSRS?FSRS.fsrs({request_retention:.9,enable_fuzz:true,maximum_interval:3650}):null;
 const srs=()=>store.get('cl.srs',{});
@@ -408,7 +411,10 @@ function queue(scope){const db=srs(),now=Date.now(),due=[],fresh=[];const s=S();
   else if(unlocked(w,sk,db))fresh.push({w,sk,id,L:L.id,isNew:true})}
  due.sort((a,b)=>a.at-b.at);
  const left=scope?20:Math.max(0,s.newPerDay-((dayLog()[today()]||{}).new||0));
- const f=fresh.sort((a,b)=>(a.sk==='read'?0:1)-(b.sk==='read'?0:1)).slice(0,left);
+ // new words and new skills of words you already know, taken in turn
+ const rd=fresh.filter(x=>x.sk==='read'),ot=shuffle(fresh.filter(x=>x.sk!=='read')),mix=[];
+ for(let k=0;k<Math.max(rd.length,ot.length);k++){if(rd[k])mix.push(rd[k]);if(ot[k])mix.push(ot[k])}
+ const f=mix.slice(0,left);
  const q=due.slice();f.forEach((x,i)=>q.splice(Math.min(q.length,i*3+1),0,x));return{q,due:due.length,fresh:f.length,allFresh:fresh.length}}
 const ago=ms=>{const m=Math.round(ms/60000);if(m<60)return Math.max(1,m)+'m';const h=Math.round(m/60);if(h<24)return h+'h';const d=Math.round(h/24);if(d<31)return d+'d';const mo=Math.round(d/30);return mo<12?mo+'mo':(d/365).toFixed(1)+'y'};
 
@@ -508,22 +514,78 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   view().innerHTML=`<div class="card center"><div class="score">✓ ${done}</div><h2>${done?'Reviews done':'Nothing to review'}</h2><p class="muted" style="margin:0">${again?`${again} to look at again soon. `:''}${left?`${left} more ready.`:'Come back later for the next ones.'}</p>
    <div class="row" style="justify-content:center">${left?'<button class="btn main" id="more">Keep going</button>':''}<button class="btn" id="fin">Done</button></div></div>`;
   $('fin').onclick=()=>go(back);const m=$('more');if(m)m.onclick=()=>review(scope)}
- function show(it){const w=it.w,db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());let shown=false;const s=S();
-  const sk=SKILLS.find(x=>x[0]===it.sk);
-  const front=it.sk==='read'?`<div class="zh huge">${esc(w.t)}</div>`:it.sk==='listen'?`<button class="btn big" id="replay">🔊 Listen again</button>`:`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Say it aloud, picture the characters</div>`;
-  view().innerHTML=`<div class="progress">${done+1} / ${done+q.length+1}${it.isNew?' · new':''}</div>
-   <div class="card flash ${s.pinyin?'':'nopy'}"><div class="skill">${sk[1]}</div>${front}<div class="ans" id="ans" hidden>
-    ${it.sk==='read'?'':`<div class="zh big">${esc(w.t)}</div>`}<div class="py" style="font-size:20px">${pyHTML(w.py)}</div>${it.sk==='recall'?'':`<div style="font-size:18px">${esc(M(w))}</div>`}${sp(w.t)}</div></div>
-   <div id="act"><button class="btn main big" id="showb" style="width:100%">Show answer</button><div class="kbd center" style="margin-top:6px">Space to show · 1 2 3 4 to grade</div></div>`;
-  if(it.sk==='listen'){speak(w.t);$('replay').onclick=()=>speak(w.t)}
-  const reveal=()=>{if(shown)return;shown=true;$('ans').hidden=false;wireSay($('ans'));if(it.sk!=='listen')speak(w.t);
-   const pv=sched.repeat(card,new Date());const now=Date.now();
-   $('act').innerHTML=`<div class="grades">${[['Again',1],['Hard',2],['Good',3],['Easy',4]].map(([l,r])=>`<button class="btn g${r}" data-r="${r}">${l}<small>${ago(pv[r].card.due.getTime()-now)}</small></button>`).join('')}</div>`;
-   $('act').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>grade(+b.dataset.r))};
-  const grade=r=>{const res=sched.next(card,new Date(),r);const all=srs();all[it.id]=fromCard(res.card);store.set('cl.srs',all);bumpDay(it.isNew);done++;if(r===1)again++;
-   const wait=res.card.due.getTime()-Date.now();if(wait<20*60000){q.splice(Math.min(q.length,3),0,Object.assign({},it,{isNew:false}))}next()};
-  $('showb').onclick=reveal;
-  document.onkeydown=e=>{if(e.target.tagName==='INPUT')return;if(e.key===' '||e.key==='Enter'){e.preventDefault();reveal()}else if(shown&&/^[1-4]$/.test(e.key))grade(+e.key)}}
+ // ---- card helpers
+ const GR=[['Again',1],['Hard',2],['Good',3],['Easy',4]];
+ const sylOf=w=>align(w.t,w.py).filter(a=>a.p!=null);
+ // the tone tapped is right when it is the one written, or a usual tone change: 3rd before 3rd
+ // said as 2nd, 一 (yī) and 不 (bù) changing with the next syllable
+ const toneOK=(al,k,t)=>{const want=toneOf(al[k].p);if(t===want)return true;const nx=al[k+1]?toneOf(al[k+1].p):0;
+  if(want===3&&nx===3&&t===2)return true;const c=al[k].c;if(c==='一'&&[1,2,4].includes(t))return true;if(c==='不'&&[2,4].includes(t))return true;return false};
+ const others=w=>{const Ls=scope?[lesson(scope)]:doneLessons();const own=Ls.find(L=>words(L,true).includes(w));const m=M(w);const seen=new Set([m]);const out=[];
+  const add=list=>{for(const x of shuffle(list)){const mx=M(x);if(!mx||seen.has(mx)||x.t===w.t)continue;seen.add(mx);out.push(x);if(out.length>=3)return}};
+  if(own)add(words(own,true));if(out.length<3)add(LESSONS.flatMap(L=>words(L,true)));return out};
+ // multiple choice of meanings; calls back with right/wrong
+ function pickMeaning(el,w,cb){const opts=shuffle([w,...others(w)]);
+  el.innerHTML=`<div class="choices">${opts.map((o,k)=>`<button class="choice" data-k="${k}" style="min-height:56px;font-size:17px">${esc(M(o))}</button>`).join('')}</div>`;
+  const bs=[...el.querySelectorAll('[data-k]')];let done=false;
+  const pick=k=>{if(done)return;done=true;const ok=opts[k]===w;bs.forEach((b,q)=>{if(opts[q]===w)b.classList.add('ok');else if(q===k)b.classList.add('no');b.disabled=true});beep(ok);setTimeout(()=>cb(ok),ok?350:900)};
+  bs.forEach((b,k)=>b.onclick=()=>pick(k));keyPick=k=>{if(k<opts.length)pick(k)}}
+ // tap the tone of each syllable, then Check
+ function pickTones(el,w,cb){const al=sylOf(w),pick=al.map(()=>0);
+  el.innerHTML=`<div class="py" id="tpv" style="font-size:30px;font-weight:700;text-align:center">${al.map(a=>esc(bare(a.p))).join(' ')}</div>
+   ${al.map((a,k)=>`<div class="row" style="justify-content:center;flex-wrap:nowrap;gap:6px"><b style="min-width:58px;text-align:right">${esc(a.c)} ${esc(bare(a.p))}</b>${[1,2,3,4,5].map(t=>`<button class="btn" style="width:42px;min-width:0;padding:0" data-s="${k}" data-t="${t}">${t===5?'·':t}</button>`).join('')}</div>`).join('')}
+   <div class="muted small center">1 high · 2 rising · 3 low · 4 falling · · neutral</div><button class="btn main" id="tck" disabled style="width:100%">Check</button>`;
+  const prev=()=>{$('tpv').innerHTML=al.map((a,k)=>pick[k]?`<span class="t${pick[k]}">${esc(addMark(bare(a.p),pick[k]))}</span>`:esc(bare(a.p))).join(' ');$('tck').disabled=pick.some(x=>!x)};
+  el.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const k=+b.dataset.s;pick[k]=+b.dataset.t;el.querySelectorAll(`[data-s="${k}"]`).forEach(x=>x.classList.toggle('on',x===b));prev()});
+  keyPick=null;$('tck').onclick=()=>{const res=pick.map((t,k)=>toneOK(al,k,t));beep(res.every(Boolean));cb(res,pick.slice(),al)}}
+ // what you tapped against what's right, syllable by syllable
+ const toneLine=(res,pick,al)=>`<div class="py" style="font-size:22px">${al.map((a,k)=>res[k]?`<span class="t${toneOf(a.p)}">${esc(a.p)}</span>`:`<span style="text-decoration:line-through;color:var(--bad)">${esc(addMark(bare(a.p),pick[k]))}</span> <span class="t${toneOf(a.p)}">${esc(a.p)}</span>`).join(' ')}</div>`;
+ // write each character, after the speaking card (Settings)
+ function writeChars(el,w,cb){const cs=[...w.t].filter(c=>HAN.test(c));let k=0,worst=0;if(!cs.length||typeof HanziWriter==='undefined'){cb(null);return}
+  const one=()=>{if(k>=cs.length){cb(worst);return}const c=cs[k];let miss=0;
+   el.innerHTML=`<div class="muted small center">Write it · ${k+1} / ${cs.length}</div><div id="rhw" style="width:240px;height:240px;margin:0 auto;border:1px solid var(--line);border-radius:12px;background:var(--paper)"></div><div class="row" style="justify-content:center"><button class="btn ghost" id="wsk">Skip writing</button></div>`;
+   $('wsk').onclick=()=>{worst=99;k=cs.length;one()};
+   const wr=HanziWriter.create('rhw',c,{width:240,height:240,padding:10,showCharacter:false,showOutline:false,strokeColor:getComputedStyle(document.body).getPropertyValue('--ink').trim()||'#222',
+    drawingColor:getComputedStyle(document.body).getPropertyValue('--accent').trim()||'#B8322A',highlightColor:'#23895A',showHintAfterMisses:3,onLoadCharDataError:()=>{k++;one()}});
+   wr.quiz({onMistake:()=>{miss++},onComplete:d=>{worst=Math.max(worst,d.totalMistakes);k++;setTimeout(one,500)}})};one()}
+ let keyPick=null,cur=null;
+ function show(it){cur=it;window.revCard=it; // (tests read it)
+ const w=it.w,db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());const s=S();const t0=Date.now();
+  const sk=SKILLS.find(x=>x[0]===it.sk);let auto=3,step='test';keyPick=null;
+  const fast=(ms,n)=>Date.now()-t0<ms+(n||1)*1500;
+  const head=`<div class="progress">${done+1} / ${done+q.length+1}${it.isNew?' · new':''}</div>`;
+  const frame=(front,body)=>{view().innerHTML=`${head}<div class="card flash ${s.pinyin?'':'nopy'}" style="min-height:0;justify-content:flex-start"><div class="skill">${sk[1]}</div>${front}<div id="rb" style="align-self:stretch;display:flex;flex-direction:column;gap:10px"></div></div><div id="act"></div>`;return $('rb')};
+  const answer=()=>`<div class="ans"><div>${zh(w.t,w.py,'big')}</div><div style="font-size:18px">${esc(M(w))}</div>${sp(w.t)}</div>`;
+  // the result: the answer, the grade the app chose, and a way to change it
+  const result=(r,msg)=>{step='done';auto=r;keyPick=null;const pv=sched.repeat(card,new Date()),now=Date.now();
+   const rb=$('rb');rb.innerHTML=`${msg?`<div class="center">${msg}</div>`:''}${answer()}`;wireSay(rb);if(it.sk!=='listen'||r>1)speak(w.t);
+   $('act').innerHTML=`<button class="btn main big" id="nxb" style="width:100%">Next › <span style="font-weight:500;opacity:.8">${GR[r-1][0]} · ${ago(pv[r].card.due.getTime()-now)}</span></button>
+    <div class="muted small center" style="margin:8px 0 4px">Not fair? Grade it yourself:</div><div class="grades">${GR.map(([l,g])=>`<button class="btn g${g} ${g===r?'on':''}" data-r="${g}">${l}<small>${ago(pv[g].card.due.getTime()-now)}</small></button>`).join('')}</div>`;
+   $('nxb').onclick=()=>grade(r);$('act').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>grade(+b.dataset.r))};
+  const ok='<span class="okc" style="font-weight:700">✓ Right</span>',no=t=>`<span class="badc" style="font-weight:700">✗ ${t}</span>`;
+  // a word seen for the first time: show it, then it comes back a few cards later as a test
+  if(it.isNew&&it.sk==='read'){frame(`<div class="muted small">New word</div>`,'');const rb=$('rb');rb.innerHTML=answer();wireSay(rb);speak(w.t);
+   $('act').innerHTML='<button class="btn main big" id="nxb" style="width:100%">Got it ›</button>';$('nxb').onclick=()=>grade(3);step='intro';return}
+  if(it.sk==='read'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">What does it mean?</div>`);
+   pickMeaning(rb,w,m=>{if(!m){result(1,no('Not this one'));return}
+    const rb2=$('rb');rb2.innerHTML='<div class="muted small center">✓ And the tones?</div><div id="tz"></div>';
+    pickTones($('tz'),w,(res,pick,al)=>{const all=res.every(Boolean);result(all?(fast(2500,al.length)?4:3):2,(all?ok:no('Meaning right, tones not quite'))+(all?'':toneLine(res,pick,al)))})});return}
+  if(it.sk==='tones'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">Tap the tones</div>`);
+   pickTones(rb,w,(res,pick,al)=>{const bad=res.filter(x=>!x).length;result(!bad?(fast(1000,al.length)?4:3):bad===1&&al.length>1?2:1,(!bad?ok:no(bad===1?'One tone off':'Tones off'))+toneLine(res,pick,al))});return}
+  if(it.sk==='listen'){let plays=1;const rb=frame(`<button class="btn big" id="replay">🔊 Listen again</button><div class="muted small">What does it mean?</div>`);
+   speak(w.t);$('replay').onclick=()=>{plays++;speak(w.t)};
+   pickMeaning(rb,w,m=>result(!m?1:plays>2?2:fast(3500)?4:3,m?ok:no('Not this one')));return}
+  // speaking: say it; the app listens and compares (or you record yourself and judge)
+  const rb=frame(`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Say it in Chinese</div>`);
+  speakBlock(rb,[w],(good,tries,self)=>{stopAll();const r=!good?1:self?(tries>1?2:3):tries>1?2:fast(4000)?4:3;
+   const fin=()=>result(r,good?(self?'':ok):no('Here it is'));
+   if(good&&S().writeRecall)writeChars($('rb'),w,worst=>{if(worst==null)return fin();const wg=worst<=1?3:worst<=3?2:1;const rr=Math.min(r,wg);result(rr,(rr===r?ok:no('Said right, writing to practise'))+'')});else fin()});
+  }
+ const grade=r=>{const it=cur;const db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());const res=sched.next(card,new Date(),r);const all=srs();all[it.id]=fromCard(res.card);store.set('cl.srs',all);bumpDay(it.isNew);done++;if(r===1)again++;stopAll();
+  const wait=res.card.due.getTime()-Date.now();if(wait<20*60000){q.splice(Math.min(q.length,3),0,Object.assign({},it,{isNew:false}))}next()};
+ document.onkeydown=e=>{if(e.target.tagName==='INPUT')return;const a=$('nxb');
+  if((e.key===' '||e.key==='Enter')&&a){e.preventDefault();a.click()}
+  else if(/^[1-4]$/.test(e.key)){if(keyPick)keyPick(+e.key-1);else{const b=document.querySelector(`#act [data-r="${e.key}"]`);if(b)b.click()}}};
  next()}
 
 /* ---------- writing (vendor/hanzi-writer, stroke data from the hanzi-writer-data CDN) ---------- */
@@ -796,11 +858,12 @@ function settings(){header('Settings','');const s=S();
   <label class="set">Tone colours <input type="checkbox" id="co" ${s.colours?'checked':''}></label>
   <label class="set">New cards a day <select id="np">${[10,20,30,50].map(n=>`<option ${n===s.newPerDay?'selected':''}>${n}</option>`).join('')}</select></label>
   <label class="set">Extra words in reviews <input type="checkbox" id="xw" ${s.extra?'checked':''}></label>
+  <label class="set">Speaking cards: also write the characters <input type="checkbox" id="wr" ${s.writeRecall?'checked':''}></label>
   <label class="set">Use the book's recordings when there are some <input type="checkbox" id="bk" ${s.book?'checked':''}></label>
   <label class="set">Reading speed (device voice) <select id="rt">${[[.6,'Slow'],[.8,'Normal'],[1,'Natural']].map(([v,l])=>`<option value="${v}" ${v===s.rate?'selected':''}>${l}</option>`).join('')}</select></label></div>
   <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<button class="btn main" id="vtest">🔊 Test: 你好 (nǐ hǎo)</button>${iosHint()}<div id="vl"></div><p class="muted small" id="vrep" style="margin:0"></p><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>`;
  $('ml').value=s.meaning;$('ml').onchange=e=>setS('meaning',e.target.value);$('py').onchange=e=>setS('pinyin',e.target.checked);$('co').onchange=e=>setS('colours',e.target.checked);
- $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);
+ $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);$('wr').onchange=e=>setS('writeRecall',e.target.checked);
  const vl=()=>{const l=zhVoices(),cur=voice();$('vl').innerHTML=l.length?l.map((v,k)=>`<div class="row" style="justify-content:space-between"><label><input type="radio" name="v" value="${k}" ${cur&&cur.voiceURI===v.voiceURI?'checked':''}> ${esc(v.name)} <span class="muted small">${isTW(v)?'Taiwan':'mainland'}${vq(v)?' · '+vq(v):''}</span></label><button class="btn icon ghost" data-try="${k}">🔊</button></div>`).join(''):'<p class="muted small" style="margin:0">No Mandarin voice found yet.</p>';
   $('vl').querySelectorAll('input[name=v]').forEach(r=>r.onchange=()=>{localStorage.setItem(VKEY,l[+r.value].voiceURI)});
   $('vl').querySelectorAll('[data-try]').forEach(b=>b.onclick=async()=>{await speak('你好，我会说一点儿汉语。',null,l[+b.dataset.try]);$('vrep').innerHTML=voiceReport()});$('vrep').innerHTML=voiceReport()};vl();
@@ -810,9 +873,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.5.1";
+const APP_RELEASE="1.6.0";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612011357";
+const APP_VERSION="202612011420";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
