@@ -152,6 +152,7 @@ canvas.pitch{width:100%;height:200px;background:var(--paper);border:1px solid va
 ruby.miss{outline:2px solid var(--bad);outline-offset:1px;border-radius:4px;background:color-mix(in srgb,var(--bad) 14%,transparent)}
 .ex{border-width:2px}.ex.st-ok{border-color:var(--ok)}.ex.st-part{border-color:var(--t2)}.ex.st-new{border-color:var(--bad)}
 body.sub #app-sync,body.sub #app-updates{display:none}
+.linkish{background:none;border:0;padding:4px 6px;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
 .bub.at{outline:2px dashed var(--accent);outline-offset:2px}
 .match-a{display:grid;gap:6px}
 .letters{display:flex;gap:6px;flex-wrap:wrap}
@@ -356,6 +357,8 @@ function diffView(x,said){const tc=[...String(x.t)].filter(c=>HAN.test(c)),hc=[.
 function judge(heard,targets){let best=0,said=heard[0]||'',which=0;
  targets.forEach((t,ti)=>{const tc=cleanZh(t);for(const h of heard){const c=cleanZh(h);if(!c)continue;let s=c===tc?1:1-lev(c,tc)/Math.max([...c].length,[...tc].length);if(c.includes(tc)&&tc.length>1)s=Math.max(s,.95);if(s>best){best=s;said=h;which=ti}}});
  return{score:best,said,which}}
+// what the browser said when the microphone couldn't be opened for recording
+const recError=n=>n==='NotAllowedError'||n==='SecurityError'?'The microphone is blocked for this app. Allow it in the settings (on iPhone: Settings, Safari, Microphone), then try again.':n==='NotFoundError'?'No microphone found on this device.':`The microphone is busy (${esc(n||'error')}): another app may be using it. Try again.`;
 const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='aborted'?'Listening was interrupted, often by a sound still playing. Tap 🎤 again.':e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
 const canRecord=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
 let recStop=null;
@@ -394,10 +397,9 @@ let actx;function beep(ok){try{actx=actx||new(window.AudioContext||window.webkit
 // Each word has one card per skill, scheduled on its own. Cards test you and grade themselves; the
 // grade can be changed with one tap. 'recall' keeps its id (cards already scheduled) and is the
 // speaking card.
-const SKILLS=[['read','Read','See the characters: pick the meaning'],['listen','Listen','Hear it: pick the meaning'],['recall','Speak','See the meaning: say it in Chinese']];
-// Repeat cards: a line of a lesson text, heard in the book's recording, said back the same way.
-const REPEAT=['repeat','Repeat','Hear the book, say it the same way'];
-const lineCards=L=>(L.texts||[]).flatMap(T=>T.lines.map((x,i)=>({T,x,i})).filter(o=>hasClip(o.T,o.x))).map(({T,x,i})=>({w:{id:'line:'+T.id+':'+i,t:x.t,py:x.py,en:x.en,fr:x.fr},sk:'repeat',id:'line:'+T.id+':'+i+':repeat',L:L.id,T,x}));
+// Three cards per word. The Chinese and English cards take turns between saying it and picking the
+// answer ('recall' keeps its old id for the English card).
+const SKILLS=[['read','Chinese','See the characters: say it, or pick the meaning'],['recall','English','See the meaning: say it in Chinese, or pick the characters'],['listen','Listen','Hear it: pick the meaning']];
 const HAS_FSRS=typeof FSRS!=='undefined';
 const sched=HAS_FSRS?FSRS.fsrs({request_retention:.9,enable_fuzz:true,maximum_interval:3650}):null;
 const srs=()=>store.get('cl.srs',{});
@@ -413,12 +415,11 @@ function queue(scope){const db=srs(),now=Date.now(),due=[],fresh=[];const s=S();
  for(const L of Ls)for(const w of words(L,s.extra))for(const [sk] of SKILLS){const id=w.id+':'+sk,st=db[id];
   if(st){if(new Date(st.due).getTime()<=now)due.push({w,sk,id,L:L.id,at:new Date(st.due).getTime()})}
   else if(unlocked(w,sk,db))fresh.push({w,sk,id,L:L.id,isNew:true})}
- for(const L of Ls)for(const c of lineCards(L)){const st=db[c.id];if(st){if(new Date(st.due).getTime()<=now)due.push(Object.assign(c,{at:new Date(st.due).getTime()}))}else fresh.push(Object.assign(c,{isNew:true}))}
  due.sort((a,b)=>a.at-b.at);
  const left=scope?20:Math.max(0,s.newPerDay-((dayLog()[today()]||{}).new||0));
  // new words and new skills of words you already know, taken in turn
- const rd=fresh.filter(x=>x.sk==='read'),ot=shuffle(fresh.filter(x=>x.sk!=='read'&&x.sk!=='repeat')),rp=fresh.filter(x=>x.sk==='repeat'),mix=[];
- for(let k=0;k<Math.max(rd.length,ot.length,rp.length);k++){if(rd[k])mix.push(rd[k]);if(ot[k])mix.push(ot[k]);if(rp[k])mix.push(rp[k])}
+ const rd=fresh.filter(x=>x.sk==='read'),ot=shuffle(fresh.filter(x=>x.sk!=='read')),mix=[];
+ for(let k=0;k<Math.max(rd.length,ot.length);k++){if(rd[k])mix.push(rd[k]);if(ot[k])mix.push(ot[k])}
  const f=mix.slice(0,left);
  const q=due.slice();f.forEach((x,i)=>q.splice(Math.min(q.length,i*3+1),0,x));return{q,due:due.length,fresh:f.length,allFresh:fresh.length}}
 const ago=ms=>{const m=Math.round(ms/60000);if(m<60)return Math.max(1,m)+'m';const h=Math.round(m/60);if(h<24)return h+'h';const d=Math.round(h/24);if(d<31)return d+'d';const mo=Math.round(d/30);return mo<12?mo+'mo':(d/365).toFixed(1)+'y'};
@@ -530,6 +531,12 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   const bs=[...el.querySelectorAll('[data-k]')];let done=false;
   const pick=k=>{if(done)return;done=true;const ok=opts[k]===w;bs.forEach((b,q)=>{if(opts[q]===w)b.classList.add('ok');else if(q===k)b.classList.add('no');b.disabled=true});beep(ok);setTimeout(()=>cb(ok),ok?350:900)};
   bs.forEach((b,k)=>b.onclick=()=>pick(k));keyPick=k=>{if(k<opts.length)pick(k)}}
+ // multiple choice of characters (no pinyin: it's the characters being tested)
+ function pickChars(el,w,cb){const opts=shuffle([w,...others(w)]);
+  el.innerHTML=`<div class="choices">${opts.map((o,k)=>`<button class="choice" data-k="${k}"><span class="zh" style="font-size:30px">${esc(o.t)}</span></button>`).join('')}</div>`;
+  const bs=[...el.querySelectorAll('[data-k]')];let done=false;
+  const pick=k=>{if(done)return;done=true;const ok=opts[k]===w;bs.forEach((b,q)=>{if(opts[q]===w)b.classList.add('ok');else if(q===k)b.classList.add('no');b.disabled=true});beep(ok);setTimeout(()=>cb(ok),ok?350:900)};
+  bs.forEach((b,k)=>b.onclick=()=>pick(k));keyPick=k=>{if(k<opts.length)pick(k)}}
  // write each character, after the speaking card (Settings)
  function writeChars(el,w,cb){const cs=[...w.t].filter(c=>HAN.test(c));let k=0,worst=0;if(!cs.length||typeof HanziWriter==='undefined'){cb(null);return}
   const one=()=>{if(k>=cs.length){cb(worst);return}const c=cs[k];let miss=0;
@@ -538,10 +545,10 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    const wr=HanziWriter.create('rhw',c,{width:240,height:240,padding:10,showCharacter:false,showOutline:false,strokeColor:getComputedStyle(document.body).getPropertyValue('--ink').trim()||'#222',
     drawingColor:getComputedStyle(document.body).getPropertyValue('--accent').trim()||'#B8322A',highlightColor:'#23895A',showHintAfterMisses:3,onLoadCharDataError:()=>{k++;one()}});
    wr.quiz({onMistake:()=>{miss++},onComplete:d=>{worst=Math.max(worst,d.totalMistakes);k++;setTimeout(one,500)}})};one()}
- let keyPick=null,cur=null;
+ let keyPick=null,cur=null,quiet=false;
  function show(it){cur=it;it.wrote=false;window.revCard=it; // (tests read it)
  const w=it.w,db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());const s=S();const t0=Date.now();
-  const sk=it.sk==='repeat'?REPEAT:SKILLS.find(x=>x[0]===it.sk);let auto=3,step='test';keyPick=null;
+  const sk=SKILLS.find(x=>x[0]===it.sk);let auto=3,step='test';keyPick=null;
   const fast=(ms,n)=>Date.now()-t0<ms+(n||1)*1500;
   const head=`<div class="progress">${done+1} / ${done+q.length+1}${it.isNew?' · new':''}</div>`;
   const frame=(front,body)=>{view().innerHTML=`${head}<div class="card flash ${s.pinyin?'':'nopy'}" style="min-height:0;justify-content:flex-start"><div class="skill">${sk[1]}</div>${front}<div id="rb" style="align-self:stretch;display:flex;flex-direction:column;gap:10px"></div></div><div id="act"></div>`;return $('rb')};
@@ -551,54 +558,54 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    if(keep){const m=$('vres');if(m)m.innerHTML=msg||''}else{const rb=$('rb');rb.innerHTML=`${msg?`<div class="center">${msg}</div>`:''}${answer()}`;wireSay(rb);if(it.sk!=='listen'||r>1)speak(w.t)}
    $('act').innerHTML=`<button class="btn main big" id="nxb" style="width:100%">Next › <span style="font-weight:500;opacity:.8">${GR[r-1][0]} · ${ago(pv[r].card.due.getTime()-now)}</span></button>
     <div class="muted small center" style="margin:8px 0 4px">Not fair? Grade it yourself:</div><div class="grades">${GR.map(([l,g])=>`<button class="btn g${g} ${g===r?'on':''}" data-r="${g}">${l}<small>${ago(pv[g].card.due.getTime()-now)}</small></button>`).join('')}</div>`;
-   const go=g=>{if(it.sk==='recall'&&S().writeRecall&&g>1&&!it.wrote){it.wrote=true;stopAll();writeChars($('rb'),w,worst=>grade(worst==null?g:Math.min(g,worst<=1?3:worst<=3?2:1)));$('act').innerHTML='';return}grade(g)};
+   const go=g=>{if(it.sk==='recall'&&$('vout')&&S().writeRecall&&g>1&&!it.wrote){it.wrote=true;stopAll();writeChars($('rb'),w,worst=>grade(worst==null?g:Math.min(g,worst<=1?3:worst<=3?2:1)));$('act').innerHTML='';return}grade(g)};
    $('nxb').onclick=()=>go(r);$('act').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>go(+b.dataset.r))};
   const ok='<span class="okc" style="font-weight:700">✓ Right</span>',no=t=>`<span class="badc" style="font-weight:700">✗ ${t}</span>`;
   // a word seen for the first time: show it, then it comes back a few cards later as a test
   if(it.isNew&&it.sk==='read'){frame(`<div class="muted small">New word</div>`,'');const rb=$('rb');rb.innerHTML=answer();wireSay(rb);speak(w.t);
    $('act').innerHTML='<button class="btn main big" id="nxb" style="width:100%">Got it ›</button>';$('nxb').onclick=()=>grade(3);step='intro';return}
-  if(it.sk==='read'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">What does it mean?</div>`);
-   pickMeaning(rb,w,m=>result(!m?1:fast(3000)?4:3,m?ok:no('Not this one')));return}
+  // Say it, or pick the answer: they take turns each time the card comes back. Quiet mode (for the
+  // metro) or a device that can't listen gives the pick version.
+  const canSay=!!(SR||(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia));
+  const say=it.sk!=='listen'&&canSay&&!quiet&&((st?st.reps:0)%2===1);
+  const quietBtn=say?'<button class="btn ghost small" id="qt">🔇 Can\'t speak now</button>':(quiet&&it.sk!=='listen'?'<button class="btn ghost small" id="qt">🎤 Speak again</button>':'');
+  const wireQuiet=()=>{const b=$('qt');if(b)b.onclick=()=>{quiet=!quiet;stopAll();show(it)}};
   if(it.sk==='listen'){let plays=1;const rb=frame(`<button class="btn big" id="replay">🔊 Listen again</button><div class="muted small">What does it mean?</div>`);
    speak(w.t);$('replay').onclick=()=>{plays++;speak(w.t)};
    pickMeaning(rb,w,m=>result(!m?1:plays>2?2:fast(3500)?4:3,m?ok:no('Not this one')));return}
-  // Speak and Repeat: one take checks the words (speech recognition) and the tones (your pitch).
-  // Passing on the first take gives Good (Easy when quick), on a later take Hard, never Again.
-  let takes=0,passed=0;
-  const vbox=(top)=>{const rb=frame(top);rb.innerHTML=`<div id="vout"></div><div class="row" style="justify-content:center">${it.sk==='repeat'?'<button class="btn icon ghost" id="vmod" aria-label="Listen">🔊</button>':''}<button class="mic" id="vmic" aria-label="Say it">🎤</button></div>
-   <div class="center small" id="vmsg"><span class="muted">${it.sk==='repeat'?'Listen, then tap 🎤 and say it the same way':'Tap 🎤 and say it'}</span></div><div class="center" id="vres"></div>
-   <div class="row" style="justify-content:center"><button class="btn ghost" id="vgive">${it.sk==='repeat'?'Skip':'Show answer'}</button></div>`;return rb};
-  const gradeNow=()=>passed?(passed===1?(fast(5000)?4:3):2):1;
-  const wordsLine=(sr,target,j)=>j?(j.score>=.8?`<span class="okc">✓ Words</span> ${zhGuess(j.said)}`:diffView(target,j.said)):`<span class="muted small">${sr&&sr.err&&sr.err!=='none'?`Words not checked (${esc(sr.err)})`:'Words not checked on this device: tones only'}</span>`;
-  async function takeOne(opts,after){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">Listening…</span>';
-   const P=voiceTake(opts);b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
-   if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=()=>takeOne(opts,after);
-   if(rec.err){$('vmsg').innerHTML=`<span class="warn">${micError('not-allowed')}</span>`;return}
-   if(!rec.fr.some(f=>f>0)){$('vmsg').innerHTML=`<span class="warn">${micError('no-speech')}</span>`;return}
+  if(!say){
+   if(it.sk==='read'){const rb=frame(`<div class="zh huge">${esc(w.t)}</div><div class="muted small">What does it mean?</div>${quietBtn}`);wireQuiet();
+    pickMeaning(rb,w,m=>result(!m?1:fast(3000)?4:3,m?ok:no('Not this one')));return}
+   const rb=frame(`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Which characters?</div>${quietBtn}`);wireQuiet();
+   pickChars(rb,w,m=>result(!m?1:fast(3000)?4:3,m?ok:no('Not these')));return}
+  // saying it: one take checks the words (speech recognition) and each syllable's tone (your pitch).
+  // Right on the first take: Good (Easy when quick); on a later take: Hard; never: Again.
+  let takes=0,passed=0,partial=false;const itp={t:w.t,py:w.py};const n=syls(w.py).length;
+  const front=it.sk==='read'?`<div class="zh huge">${esc(w.t)}</div><div class="muted small">Say it</div>`:`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Say it in Chinese</div>`;
+  const rb=frame(front);rb.innerHTML=`<div class="center" id="vres"></div><div id="vout"></div><div class="row" style="justify-content:center"><button class="mic" id="vmic" aria-label="Say it">🎤</button></div>
+   <div class="center small" id="vmsg"><span class="muted">Tap 🎤 and say it</span></div>
+   <div class="row" style="justify-content:center" id="vfoot"><button class="btn ghost" id="vgive">Show answer</button>${quietBtn}</div>`;wireQuiet();
+  // Easy only when both the words and the tones were checked
+  const gradeNow=()=>passed?(passed===1?(fast(5000)&&!partial?4:3):2):1;
+  $('vgive').onclick=()=>{stopAll();result(passed?gradeNow():1,passed?'':no('Here it is'))};
+  const after=(sr,rec)=>{const noRec=!!rec.err;const v=noRec?null:analyse(itp,rec.fr);const j=sr&&sr.heard?judge(sr.heard,[w.t]):null;const want=targets(w.py).map(t=>t==='3h'?3:t);
+   const bad=noRec?0:v?v.parts.filter((p,k)=>want[k]!==5&&p!==want[k]).length:n;const pass=(!j||j.score>=.8)&&!bad;if(pass&&!passed){passed=takes;partial=noRec||!j}
+   const words=j?(j.score>=.8?`<span class="okc">✓ Words</span>`:diffView(w,j.said)):`<span class="muted small">${sr&&sr.err&&sr.err!=='none'?`Words not checked (${esc(sr.err)})`:'Words not checked on this device'}</span>`;
+   $('vout').innerHTML=`${answer()}<div class="small center">${words}</div><div class="verdict" id="vd"></div>
+    <div class="row" style="justify-content:center;align-items:center" id="vme"></div>
+    ${noRec?'':'<div class="center"><button class="linkish small" id="vpg">Show my pitch</button></div><div id="vpb" hidden><canvas class="pitch" id="cv" width="680" height="400"></canvas><div class="legend"><span><i style="background:var(--line)"></i>tone shape</span><span><i style="background:var(--accent)"></i>your voice</span></div></div>'}`;
+   wireSay($('vout'));plot(itp,noRec?null:rec.fr,v);if(noRec)$('vd').innerHTML=`<span class="muted">Tones not checked on this take (${esc(rec.err)}). The next takes record your voice for them.</span>`;
+   const pg=$('vpg');if(pg)pg.onclick=()=>{$('vpb').hidden=!$('vpb').hidden;pg.textContent=$('vpb').hidden?'Show my pitch':'Hide my pitch'};
+   attempts($('vme'),it.w.id,rec.blob);const vf=$('vfoot');if(vf)vf.remove();
+   $('vmsg').innerHTML=`<span class="muted">${pass?'Say it again if you like':'Listen with 🔊, then try again'}</span>`;
+   result(gradeNow(),pass?(takes===1?ok:'<span class="okc" style="font-weight:700">✓ Got it on a later try</span>'):no(bad?(bad===1?'One tone off':'Tones off'):'Not the right word'),true)};
+  async function take(){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">Listening…</span>';
+   const P=voiceTake({words:true,maxMs:2500+n*700});b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
+   if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=take;
+   if(rec.err&&!(sr&&sr.heard&&sr.heard.length)){$('vmsg').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice for the tones.</span>':''}`;return}
+   if(!rec.err&&!rec.fr.some(f=>f>0)){$('vmsg').innerHTML=`<span class="warn">${micError('no-speech')}</span>`;return}
    takes++;if(rec.blob)await VDB.add(it.w.id,rec.blob);after(sr,rec)}
-  if(it.sk==='recall'){vbox(`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Say it in Chinese</div>`);
-   const itp={t:w.t,py:w.py};const n=syls(w.py).length;
-   $('vgive').onclick=()=>{stopAll();result(passed?gradeNow():1,passed?'':no('Here it is'))};
-   const after=(sr,rec)=>{const v=analyse(itp,rec.fr);const j=sr&&sr.heard?judge(sr.heard,[w.t]):null;const want=targets(w.py).map(t=>t==='3h'?3:t);
-    const bad=v?v.parts.filter((p,k)=>want[k]!==5&&p!==want[k]).length:n;const pass=(!j||j.score>=.8)&&!bad;if(pass&&!passed)passed=takes;
-    $('vout').innerHTML=`${answer()}<canvas class="pitch" id="cv" width="680" height="400"></canvas><div class="legend"><span><i style="background:var(--line)"></i>tone shape</span><span><i style="background:var(--accent)"></i>your voice</span></div><div class="verdict" id="vd"></div><div class="small">${wordsLine(sr,w,j)}</div><div class="row" style="justify-content:center" id="vme"></div>`;
-    wireSay($('vout'));plot(itp,rec.fr,v);attempts($('vme'),it.w.id,rec.blob);const gv=$('vgive');if(gv)gv.remove();
-    $('vmsg').innerHTML=pass?'':`<span class="muted">${bad?'Tones to work on: listen with 🔊, then 🎤 again':'Words to check: listen with 🔊, then 🎤 again'}</span>`;
-    result(gradeNow(),pass?(takes===1?ok:'<span class="okc" style="font-weight:700">✓ Got it on a later try</span>'):no(bad?(bad===1?'One tone off':'Tones off'):'Not the right word'),true)};
-   const opts={words:true,maxMs:2500+n*700};$('vmic').onclick=()=>takeOne(opts,after);return}
-  if(it.sk==='repeat'){const T=it.T,x=it.x;const itp={t:x.t,py:x.py};const n=syls(x.py).length;let model=null;
-   vbox(`<div>${zh(x.t,x.py,'big')}</div><div style="font-size:16px">${esc(M(x))}</div>`);
-   $('vout').innerHTML=`<canvas class="pitch" id="cv2" width="680" height="300"></canvas><div class="legend"><span><i style="background:var(--t4)"></i>the book</span><span><i style="background:var(--accent)"></i>you</span></div><div class="small" id="vwords"></div><div class="row" style="justify-content:center" id="vme"></div>`;
-   clipFrames(T.cd,x.clip).then(fr=>{const r=fr&&analyse(itp,fr);if(r){model=r.lv;plot2($('cv2'),model,null)}}).catch(()=>{});
-   const play=()=>{stopAll();sayLine(T,x)};$('vmod').onclick=play;play();attempts($('vme'),it.w.id,null);
-   $('vgive').onclick=()=>{stopAll();$('vgive').remove();result(gradeNow(),passed?'':no('Skipped'),true)};
-   const after=(sr,rec)=>{const v=analyse(itp,rec.fr);const mine=v?v.lv:null;const sim=melodySim(model,mine);const j=sr&&sr.heard?judge(sr.heard,[x.t]):null;
-    const pass=(!j||j.score>=.8)&&sim!=null&&sim>=MELODY_PASS;if(pass&&!passed)passed=takes;
-    plot2($('cv2'),model,mine);$('vwords').innerHTML=wordsLine(sr,x,j);attempts($('vme'),it.w.id,rec.blob);
-    const pct=sim==null?'?':melodyPct(sim)+'%';
-    $('vmsg').innerHTML=pass?'':`<span class="muted">${sim!=null&&sim<MELODY_PASS?'Follow the dashed line: listen with 🔊, then 🎤 again':'Check the words: listen with 🔊, then 🎤 again'}</span>`;
-    result(gradeNow(),`<b class="${sim!=null&&sim>=MELODY_PASS?'okc':'badc'}">Melody ${pct}</b> <span class="muted small">(${melodyPct(MELODY_PASS)}% passes)</span>`,true)};
-   const opts={words:true,maxMs:Math.min(15000,2500+n*500),gap:40};$('vmic').onclick=()=>takeOne(opts,after);return}
+  $('vmic').onclick=take;
   }
  const grade=r=>{const it=cur;const db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());const res=sched.next(card,new Date(),r);const all=srs();all[it.id]=fromCard(res.card);store.set('cl.srs',all);bumpDay(it.isNew);done++;if(r===1)again++;stopAll();
   const wait=res.card.due.getTime()-Date.now();if(wait<20*60000){q.splice(Math.min(q.length,3),0,Object.assign({},it,{isNew:false}))}next()};
@@ -698,7 +705,7 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
  if(lv&&lv.length>1){g.strokeStyle=css('--accent');g.lineWidth=5;g.beginPath();let pen=false;const N=res?lv.length:Math.max(lv.length,140);
   lv.forEach((l,j)=>{const x=pad+j/(N-1)*(W-2*pad);if(l==null){pen=false;return}pen?g.lineTo(x,y(l)):g.moveTo(x,y(l));pen=true});g.stroke()}
  if(res){const want=tg.map(t=>t==='3h'?3:t);$('vd').innerHTML=res.parts.map((p,k)=>{const w=want[k];if(w===5)return `<span class="muted">${esc(syls(it.py)[k])} · neutral</span>`;
-  return `<span class="${p===w?'okc':'badc'}">${esc(syls(it.py)[k])} · ${p?`tone ${p}`:'?'} ${p===w?'✓':`(want ${w})`}</span>`}).join('')}
+  return `<span class="${p===w?'okc':'badc'}">${esc(syls(it.py)[k])} ${p===w?'✓':`✗ said ${p||'?'}, want ${w}`}</span>`}).join('')}
  else if(res===null&&fr)$('vd').innerHTML='<span class="warn">No voice found. Speak a little louder, close to the microphone.</span>'}
 
 /* ---------- your voice: one take, curves, earlier attempts ---------- */
@@ -710,7 +717,11 @@ function voiceTake({words=true,maxMs=4500,gap=28,onFrame}={}){
  stopAll();const useSR=words&&!!SR&&!srBroken&&!comboBad;
  const srP=useSR?listen(true,maxMs+500).then(h=>({heard:h}),e=>({err:String(e)})):Promise.resolve(null);
  const recP=(async()=>{let stream;
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}catch(e){softStopListening();return{err:'not-allowed'}}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){const name=(e&&e.name)||'error';
+   // with recognition listening, some phones refuse a second use of the microphone: keep the words
+   // of this take, and record only from now on
+   if(useSR&&name!=='NotAllowedError')setCombo(true);return{err:name}}
   const ctx=new(window.AudioContext||window.webkitAudioContext)();try{await ctx.resume()}catch(e){}
   const an=ctx.createAnalyser();an.fftSize=2048;ctx.createMediaStreamSource(stream).connect(an);const buf=new Float32Array(an.fftSize),fr=[];
   let mr=null;const chunks=[];if(window.MediaRecorder)try{mr=new MediaRecorder(stream);mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start()}catch(e){mr=null}
@@ -722,24 +733,8 @@ function voiceTake({words=true,maxMs=4500,gap=28,onFrame}={}){
    const tick=setInterval(()=>{an.getFloatTimeDomainData(buf);const f=yin(buf,ctx.sampleRate);fr.push(f);if(f>0){heard=true;quiet=0}else if(heard)quiet++;
     if(onFrame)onFrame(fr);if(performance.now()-t0>maxMs||(heard&&quiet>gap))stop()},25);
    recStop=stop})})();
- return Promise.all([srP,recP]).then(([sr,rec])=>{if(sr&&sr.err&&rec&&!rec.err&&(sr.err==='aborted'||sr.err==='audio-capture')){comboBad=true;try{localStorage.setItem('cl-local.nocombo','1')}catch(e){}}return{sr,rec,usedSR:useSR}})}
-// How close two pitch curves are (levels around each speaker's own median, about 3 semitones a level),
-// once lined up in time (dynamic time warping): 1 the same melody, 0 nothing alike.
-function melodySim(a,b){const va=(a||[]).filter(x=>x!=null),vb=(b||[]).filter(x=>x!=null);if(va.length<8||vb.length<8)return null;
- const n=60,rs=v=>Array.from({length:n},(_,i)=>v[Math.round(i*(v.length-1)/(n-1))]),A=rs(va),B=rs(vb),band=12,D=Array.from({length:n+1},()=>new Float64Array(n+1).fill(1e9));D[0][0]=0;
- for(let i=1;i<=n;i++)for(let j=Math.max(1,i-band);j<=Math.min(n,i+band);j++)D[i][j]=Math.abs(A[i-1]-B[j-1])+Math.min(D[i-1][j],D[i][j-1],D[i-1][j-1]);
- const cost=D[n][n]/n;return Math.max(0,Math.min(1,1-(cost-.3)/1.2))}
-// Tried on the book's own lines: the same line said with flatter tones and uneven timing scores 0.94 or
-// more nine times out of ten, a different line of the same length 0.82 or less nine times out of ten.
-const MELODY_PASS=.86,melodyPct=x=>Math.round(Math.max(0,Math.min(1,(x-.5)/.5))*100);
-// The book's curve (dashed) and yours on one canvas, each over its own voiced span.
-function plot2(cv,model,mine){if(!cv)return;const g=cv.getContext('2d'),W=cv.width,H=cv.height,pad=24;g.clearRect(0,0,W,H);
- const css=k=>getComputedStyle(document.body).getPropertyValue(k).trim();const y=l=>H-pad-(l-1)/4*(H-2*pad);
- g.strokeStyle=css('--line');g.lineWidth=1;for(let l=1;l<=5;l++){g.beginPath();g.moveTo(0,y(l));g.lineTo(W,y(l));g.stroke()}
- const line=(lv,col,dash,wd)=>{if(!lv||lv.length<2)return;const a=lv.findIndex(x=>x!=null),z=lv.length-1-[...lv].reverse().findIndex(x=>x!=null);if(a<0)return;const v=lv.slice(a,z+1),N=v.length;
-  g.strokeStyle=col;g.lineWidth=wd;g.setLineDash(dash);g.lineCap='round';g.lineJoin='round';g.beginPath();let pen=false;
-  v.forEach((l,j)=>{const x=pad+j/Math.max(1,N-1)*(W-2*pad);if(l==null){pen=false;return}pen?g.lineTo(x,y(l)):g.moveTo(x,y(l));pen=true});g.stroke();g.setLineDash([])};
- line(model,css('--t4')||'#6a5acd',[10,8],5);line(mine,css('--accent')||'#B8322A',[],5)}
+ return Promise.all([srP,recP]).then(([sr,rec])=>{if(sr&&sr.err&&rec&&!rec.err&&(sr.err==='aborted'||sr.err==='audio-capture'))setCombo(true);return{sr,rec,usedSR:useSR}})}
+function setCombo(bad){comboBad=bad;try{bad?localStorage.setItem('cl-local.nocombo','1'):localStorage.removeItem('cl-local.nocombo')}catch(e){}}
 // Your earlier attempts, kept on this device only (not synced): the last 6 of each card.
 const VDB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{const r=indexedDB.open('cl-voice',1);r.onupgradeneeded=()=>{const st=r.result.createObjectStore('rec',{keyPath:'n',autoIncrement:true});st.createIndex('k','k')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
  async list(k){try{const db=await this.open();return await new Promise(res=>{const q=db.transaction('rec').objectStore('rec').index('k').getAll(k);q.onsuccess=()=>res((q.result||[]).sort((a,b)=>b.at-a.at));q.onerror=()=>res([])})}catch(e){return[]}},
@@ -747,8 +742,8 @@ const VDB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{const r=
   const all=await this.list(k);if(all.length>6){const tx=db.transaction('rec','readwrite');all.slice(6).forEach(r=>tx.objectStore('rec').delete(r.n))}}catch(e){}}};
 // "▶ Me" for this take, and the earlier ones by date
 async function attempts(el,k,blob){if(!el)return;const list=await VDB.list(k);const play=b=>{if(!b)return;stopAll();const a=new Audio(URL.createObjectURL(b));a.play().catch(()=>{})};
- const older=list.slice(blob?1:0,6); // the newest is this take, saved just before
- el.innerHTML=`${blob?'<button class="btn" data-me="now">▶ Me</button>':''}${older.length?`<span class="muted small">Earlier:</span> ${older.map((r,i)=>`<button class="btn ghost" data-me="${i}" style="padding:4px 10px">▶ ${new Date(r.at).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</button>`).join('')}`:''}`;
+ const older=list.slice(blob?1:0,4); // the newest is this take, saved just before
+ el.innerHTML=`${blob?'<button class="btn" data-me="now">▶ Me</button>':''}${older.length?`<span class="muted small">Earlier:</span> ${older.map((r,i)=>`<button class="linkish small" data-me="${i}">▶ ${new Date(r.at).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</button>`).join('')}`:''}`;
  el.querySelectorAll('[data-me]').forEach(b=>b.onclick=()=>play(b.dataset.me==='now'?blob:older[+b.dataset.me].blob))}
 
 /* ---------- exercises ---------- */
@@ -930,9 +925,10 @@ function settings(){header('Settings','');const s=S();
   <label class="set">Speaking cards: also write the characters <input type="checkbox" id="wr" ${s.writeRecall?'checked':''}></label>
   <label class="set">Use the book's recordings when there are some <input type="checkbox" id="bk" ${s.book?'checked':''}></label>
   <label class="set">Reading speed (device voice) <select id="rt">${[[.6,'Slow'],[.8,'Normal'],[1,'Natural']].map(([v,l])=>`<option value="${v}" ${v===s.rate?'selected':''}>${l}</option>`).join('')}</select></label></div>
-  <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<button class="btn main" id="vtest">🔊 Test: 你好 (nǐ hǎo)</button>${iosHint()}<div id="vl"></div><p class="muted small" id="vrep" style="margin:0"></p><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>`;
+  <div class="card"><h3>Mandarin voice on this device</h3>${voiceWarning()}<button class="btn main" id="vtest">🔊 Test: 你好 (nǐ hǎo)</button>${iosHint()}<div id="vl"></div><p class="muted small" id="vrep" style="margin:0"></p><p class="muted small" style="margin:0">Best: Microsoft Edge on the computer (Natural voices), a Premium or Enhanced voice on iPhone/iPad.</p></div>
+  <div class="card"><h3>Checking your speaking</h3><p class="small" style="margin:0" id="cbx">${!SR?'This device can\'t recognise words: speaking cards check your tones only.':comboBad?'On this device the words and the tones can\'t be checked in the same take, so speaking cards check the tones only.':'Speaking cards check the words and the tones in the same take.'}</p>${SR&&comboBad?'<button class="btn" id="cbr">Try words and tones together again</button>':''}</div>`;
  $('ml').value=s.meaning;$('ml').onchange=e=>setS('meaning',e.target.value);$('py').onchange=e=>setS('pinyin',e.target.checked);$('co').onchange=e=>setS('colours',e.target.checked);
- $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);$('wr').onchange=e=>setS('writeRecall',e.target.checked);
+ $('np').onchange=e=>setS('newPerDay',+e.target.value);$('xw').onchange=e=>setS('extra',e.target.checked);$('rt').onchange=e=>setS('rate',+e.target.value);$('bk').onchange=e=>setS('book',e.target.checked);$('wr').onchange=e=>setS('writeRecall',e.target.checked);const cbr=$('cbr');if(cbr)cbr.onclick=()=>{setCombo(false);settings()};
  const vl=()=>{const l=zhVoices(),cur=voice();$('vl').innerHTML=l.length?l.map((v,k)=>`<div class="row" style="justify-content:space-between"><label><input type="radio" name="v" value="${k}" ${cur&&cur.voiceURI===v.voiceURI?'checked':''}> ${esc(v.name)} <span class="muted small">${isTW(v)?'Taiwan':'mainland'}${vq(v)?' · '+vq(v):''}</span></label><button class="btn icon ghost" data-try="${k}">🔊</button></div>`).join(''):'<p class="muted small" style="margin:0">No Mandarin voice found yet.</p>';
   $('vl').querySelectorAll('input[name=v]').forEach(r=>r.onchange=()=>{localStorage.setItem(VKEY,l[+r.value].voiceURI)});
   $('vl').querySelectorAll('[data-try]').forEach(b=>b.onclick=async()=>{await speak('你好，我会说一点儿汉语。',null,l[+b.dataset.try]);$('vrep').innerHTML=voiceReport()});$('vrep').innerHTML=voiceReport()};vl();
@@ -942,9 +938,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.7.0";
+const APP_RELEASE="1.8.0";
 const APP_DATE="2026-12-01";
-const APP_VERSION="202612011446";
+const APP_VERSION="202612011522";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

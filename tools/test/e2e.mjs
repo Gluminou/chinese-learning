@@ -85,8 +85,6 @@ if (sandhi !== '[2,3]') problems.push('targets(): 3rd+3rd should give [2,3], got
 // exercise states for the list borders, and the heard/expected comparison
 const st = await page.evaluate(() => [exState(null), exState({ best: '4/5' }), exState({ best: '3/5' }), exState({ best: 'done' }), exState({ best: '0/0' })].join(' '));
 if (st !== 'new ok part ok part') problems.push('exState(): got ' + st);
-const ms = await page.evaluate(() => { const a = [1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3, 4], b = [5, 5, 5, 4, 1, 1, 1, 2, 5, 5, 5, 3]; return [melodySim(a, a), melodySim(a, b) < MELODY_PASS, melodySim([1, 2], a)].join(' ') });
-if (ms !== '1 true ') problems.push('melodySim(): got ' + ms);
 const lm = await page.evaluate(() => JSON.stringify(lcsMarks([...'没去过'], [...'去国'])));
 if (lm !== '[[false,true,false],[true,false]]') problems.push('lcsMarks(): got ' + lm);
 await open('#settings', 'Meanings in');
