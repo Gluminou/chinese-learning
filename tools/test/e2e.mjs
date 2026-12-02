@@ -57,7 +57,7 @@ if (pt < 0.4 || pt > 1.7) problems.push(`listening exercise item 1 should play 0
 await page.evaluate(() => document.querySelector('[data-k="1"]').click()); await page.waitForTimeout(200);
 if (!(await page.evaluate(() => document.querySelector('[data-k="1"]').classList.contains('ok')))) problems.push('listening exercise: the right answer is not marked right');
 // a listening exercise without answers: the whole track loads in the player
-await open('#ex/L01/L01-e03', 'page 154'); await page.waitForTimeout(600);
+await open('#ex/L01/L01-e03', 'Tick as you listen'); await page.waitForTimeout(600);
 if (!(await page.evaluate(() => document.getElementById('trk').src.startsWith('blob:')))) problems.push('listening sheet: the track did not load');
 await page.evaluate(() => localStorage.removeItem('gsync.key.chinese-learning'));
 await page.reload(); await page.waitForTimeout(400);

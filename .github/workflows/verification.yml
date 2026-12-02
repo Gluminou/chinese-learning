@@ -24,10 +24,16 @@ jobs:
         with:
           node-version: '22'
 
-      # Aucun fichier généré ici : index.html s'écrit à la main, et vendor/ contient des
-      # copies telles quelles de ts-fsrs 5.4.2 et hanzi-writer 3.7.3. Les leçons vivent dans
-      # le dépôt privé Gluminou/chinese-learning-data et se vérifient là-bas, à chaque push,
+      # index.html s'écrit à la main, et vendor/ contient des copies telles quelles de
+      # ts-fsrs 5.4.2 et hanzi-writer 3.7.3. Un seul fichier est fabriqué : vendor/pinyin-chars.js,
+      # par tools/pinyin-table.mjs ; on le refait et il doit être identique. Les leçons vivent
+      # dans le dépôt privé Gluminou/chinese-learning-data et se vérifient là-bas, à chaque push,
       # avec tools/check-content.mjs de ce dépôt.
+      - name: vendor/pinyin-chars.js correspond-il à son script
+        run: |
+          npm install --no-save pinyin-pro@3.29.5
+          node tools/pinyin-table.mjs
+          git diff --exit-code -- vendor/pinyin-chars.js
 
       # Le vérificateur de contenu accepte le bon contenu et refuse chaque sorte d'erreur.
       - name: Vérificateur de contenu
