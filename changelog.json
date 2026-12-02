@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.11.0",
+    "date": "2026-12-02",
+    "notes": [
+      "🎤 is now held while you speak, like a voice message: pressing stops every other sound and starts listening, releasing ends it; pauses no longer cut you off while you hold",
+      "A quick tap still works: tap to start, then silence or a second tap ends it"
+    ]
+  },
+  {
     "version": "1.10.2",
     "date": "2026-12-02",
     "notes": [

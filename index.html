@@ -156,6 +156,7 @@ ruby.miss{outline:2px solid var(--bad);outline-offset:1px;border-radius:4px;back
 body.sub #app-sync,body.sub #app-updates{display:none}
 .said{display:flex;gap:8px;align-items:flex-end;justify-content:center;flex-wrap:wrap}.said .zh{font-size:24px}
 .choice.on{outline:3px solid var(--accent)}.choice.miss,.btn.miss{outline:2px dashed var(--ok)}.btn.icon.no,.btn.no{background:color-mix(in srgb,var(--bad) 25%,transparent)}.btn.icon.ok,.btn.ok{background:color-mix(in srgb,var(--ok) 25%,transparent)}
+.mic.hold{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .linkish{background:none;border:0;padding:4px 6px;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
 .bub.at{outline:2px dashed var(--accent);outline-offset:2px}
 .match-a{display:grid;gap:6px}
@@ -309,9 +310,19 @@ function stopClip(){if(clipEnd){const f=clipEnd;clipEnd=null;f(true)}try{player.
 let soundEnd=0;
 const soundBusy=()=>{try{return(hasTTS&&(speechSynthesis.speaking||speechSynthesis.pending))||(!player.paused&&!player.ended)||Date.now()-soundEnd<1200}catch(e){return false}};
 const soundNote=()=>{let t='';try{t=hasTTS&&(speechSynthesis.speaking||speechSynthesis.pending)?'voice playing':!player.paused?'recording playing':soundEnd?`${((Date.now()-soundEnd)/1000).toFixed(1)} s after the last sound`:'no sound before'}catch(e){}return t};
-// a tap on 🎤 while a sound is still playing (or just stopped) stops it, waits a moment, then asks for
-// the tap that really listens; returns true when it did that
-function settleFirst(btn,msgEl){if(!soundBusy())return false;stopAll();
+// 🎤 is held while you speak, like a voice message: pressing stops every other sound and starts
+// listening, releasing ends it. A quick tap also works: tap to start, then silence or a second tap ends it.
+function finishMic(){softStopListening();if(recStop)recStop()}
+function holdMic(btn,start){if(!btn)return;btn.classList.add('hold');btn.oncontextmenu=e=>e.preventDefault();btn._held=false;btn._running=false;let down=0;
+ const go=()=>{btn._running=true;let p;try{p=start()}catch(e){btn._running=false;return}Promise.resolve(p).finally(()=>{btn._running=false})};
+ btn.onpointerdown=e=>{if(e.button>0)return;e.preventDefault();try{btn.setPointerCapture(e.pointerId)}catch(x){}
+  if(btn._running){finishMic();return}down=Date.now();btn._held=true;go()};
+ const up=()=>{if(!btn._held)return;btn._held=false;if(Date.now()-down>450&&btn._running)finishMic()};
+ btn.onpointerup=up;btn.onpointercancel=up;
+ // keyboard (and tests): Enter or Space toggles
+ btn.onclick=e=>{if(e.detail!==0)return;if(btn._running)finishMic();else go()}}
+// (no longer used: pressing 🎤 now stops the other sounds itself)
+function settleFirst(btn,msgEl){return false;if(!soundBusy())return false;stopAll();
  if(msgEl)msgEl.innerHTML='<span class="muted">One moment…</span>';if(btn)btn.disabled=true;
  setTimeout(()=>{if(btn)btn.disabled=false;if(msgEl&&document.body.contains(msgEl))msgEl.innerHTML='<b class="okc">Tap 🎤 now and speak</b>'},1300);return true}
 function playClip(url,[a,b]){stopClip();return new Promise(async res=>{
@@ -412,18 +423,17 @@ function speakBlock(el,expect,done){
  const targets=expect.map(x=>x.t);let tries=0,mode=SR&&!srBroken?'sr':canRecord?'rec':'';
  const draw=(msg,state)=>{if(mode==='sr'&&srBroken)mode=canRecord?'rec':'';
   el.innerHTML=`${mode==='sr'?`<button class="mic" id="sb-mic" aria-label="Speak">🎤</button>`:mode==='rec'?`<button class="mic" id="sb-rec" aria-label="Record">⏺</button>`:''}
-  <div class="center" style="display:flex;flex-direction:column;gap:6px">${msg||`<span class="muted small">${mode==='sr'?'Tap 🎤 and speak':mode==='rec'?'Tap ⏺, speak, then listen to yourself and compare with 🔊':'This device can\'t listen or record: say it out loud, then tick.'}</span>`}</div>
+  <div class="center" style="display:flex;flex-direction:column;gap:6px">${msg||`<span class="muted small">${mode==='sr'?'Hold 🎤 while you speak':mode==='rec'?'Tap ⏺, speak, then listen to yourself and compare with 🔊':'This device can\'t listen or record: say it out loud, then tick.'}</span>`}</div>
   <div class="row" style="justify-content:center">${state==='ok'?'<button class="btn main" id="sb-next">Next ›</button>':`${tries||!mode?'<button class="btn" id="sb-self">I said it right ✓</button>':''}${mode==='sr'&&tries&&canRecord?'<button class="btn ghost" id="sb-torec">⏺ Record instead</button>':''}<button class="btn ghost" id="sb-skip">Skip</button>`}</div>`;
-  const m=$('sb-mic');if(m)m.onclick=go1;const r=$('sb-rec');if(r)r.onclick=rec1;
+  const m=$('sb-mic');holdMic(m,go1);const r=$('sb-rec');holdMic(r,rec1);
   const n=$('sb-next');if(n)n.onclick=()=>done(true,tries);const sf=$('sb-self');if(sf)sf.onclick=()=>{stopAll();done(true,tries,true)};
   const tr=$('sb-torec');if(tr)tr.onclick=()=>{mode='rec';draw()};
   const sk=$('sb-skip');if(sk)sk.onclick=()=>{stopAll();done(false,tries)}};
- async function go1(){if(soundBusy()){draw('<span id="sb-st"></span>','');settleFirst($('sb-mic'),$('sb-st'));return}
-  const note=soundNote();tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');b.onclick=()=>stopListening();
+ async function go1(){const note=soundNote();tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');
   try{const heard=await listen();const j=judge(heard,targets);const ok=j.score>=.8;if(!cleanZh(j.said)){draw(`<span class="warn">${micError('no-speech')}</span>`,'');return}const x=expect[j.which]||expect[0];
    draw(ok?`<div class="okc" style="font-weight:700">✓ Well said</div>${saidHTML(j.said)}`:`<div class="heard badc">✗</div>${x?diffView(x,j.said):''}`,ok?'ok':'');if(ok)beep(true)}
   catch(e){draw(`<span class="warn">${micError(e)}</span>${e==='aborted'?`<br><span class="muted small">(${esc(note)}; stopped after ${lastListen?(lastListen.ms/1000).toFixed(1):'?'} s, ${lastListen?lastListen.tries:'?'} start${lastListen&&lastListen.tries>1?'s':''})</span>`:''}`,'')}}
- async function rec1(){tries++;stopAll();const b=$('sb-rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>recStop&&recStop();
+ async function rec1(){tries++;stopAll();const b=$('sb-rec');b.classList.add('rec');b.textContent='■';
   try{const url=await recordClip(5000);draw(`<audio controls src="${url}" style="width:100%"></audio><span class="muted small">Compare with 🔊, then say how it went.</span>`,'')}catch(e){draw(`<span class="warn">${micError('not-allowed')}</span>`,'')}}
  draw();return{retry:()=>{tries=0;draw()}}}
 
@@ -628,7 +638,7 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   const front=it.sk==='read'?`<div class="zh huge">${esc(w.t)}</div><div class="muted small">Say it</div>`:`<div style="font-size:22px;font-weight:700">${esc(M(w))}</div><div class="muted small">Say it in Chinese</div>`;
   const rb=frame(`<div id="vfront" style="display:contents">${front}</div>`);
   rb.innerHTML=`<div class="center" id="vres"></div><div id="vout"></div><div class="row vrow" id="vrow"><button class="mic" id="vmic" aria-label="Say it">🎤</button></div>
-   <div class="center small" id="vmsg"><span class="muted">Tap 🎤 and say it</span></div><div class="center small" id="vme"></div>
+   <div class="center small" id="vmsg"><span class="muted">Hold 🎤 while you say it</span></div><div class="center small" id="vme"></div>
    <div class="row" style="justify-content:center" id="vfoot"><button class="btn ghost" id="vgive">Show answer</button>${quietBtn}</div>`;wireQuiet();
   const gradeNow=()=>passed?(passed===1?(fast(5000)&&!partial?4:3):2):1;
   $('vgive').onclick=()=>{stopAll();result(passed?gradeNow():1,passed?'':no('Here it is'))};
@@ -652,15 +662,15 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    result(gradeNow(),pass?(takes===1?ok:'<span class="okc" style="font-weight:700">✓ Got it on a later try</span>'):no(bad?(bad===1?'One tone off':'Tones off'):'Not the right word'),true)};
   // The recording starts a moment after the tap (the phone opens the microphone): "Speak now" shows
   // when it really listens. A word said before that is still checked for the words, not the tones.
-  async function take(){const b=$('vmic');if(!b)return;if(settleFirst(b,$('vmsg')))return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">One moment…</span>';
-   const P=voiceTake({words:true,maxMs:2500+n*700,onStart:()=>{$('vmsg').innerHTML='<b class="okc">Speak now</b>'}});b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
-   if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=take;
+  async function take(){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">One moment…</span>';
+   const P=voiceTake({words:true,maxMs:2500+n*700,keepWhile:()=>b._held,onStart:()=>{$('vmsg').innerHTML='<b class="okc">Speak now</b>'}});const {sr,rec}=await P;
+   if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';
    if(rec.err&&!(sr&&sr.heard&&sr.heard.length)){$('vmsg').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice for the tones.</span>':''}`;return}
    const heardWords=!!(sr&&sr.heard&&sr.heard.length&&cleanZh(sr.heard[0]));
    if(!rec.err&&!rec.fr.some(f=>f>0)){if(!heardWords){$('vmsg').innerHTML=`<span class="warn">${rec.peak<-60?'The microphone recorded silence.':micError('no-speech')}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice only, for the tones.</span>':''}<br><span class="muted small">(level ${rec.peak} dB${rec.state&&rec.state!=='running'?', audio '+esc(rec.state):''}; words: ${esc(sr?sr.err||'none heard':'not checked')})</span>`;return}
     rec.err='too early';rec.blob=null} // words heard, but before the recording started: words only
    takes++;if(rec.blob)await VDB.add(it.w.id,rec.blob);after(sr,rec)}
-  $('vmic').onclick=take;
+  holdMic($('vmic'),take);
   }
  const grade=r=>{const it=cur;const db=srs(),st=db[it.id];const card=st?toCard(st):FSRS.createEmptyCard(new Date());const res=sched.next(card,new Date(),r);const all=srs();all[it.id]=fromCard(res.card);store.set('cl.srs',all);bumpDay(it.isNew);done++;if(r===1)again++;stopAll();
   const wait=res.card.due.getTime()-Date.now();if(wait<20*60000){q.splice(Math.min(q.length,3),0,Object.assign({},it,{isNew:false}))}next()};
@@ -717,7 +727,7 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
   view().innerHTML=`<div class="progress">${i+1} / ${items.length}</div><div class="card center">${zh(it.t,it.py,'big')}${it.m?`<div class="mean">${esc(it.m)}</div>`:''}
    ${tg.some((x,k)=>(x==='3h'?3:x)!==toneOf(syls(it.py)[k]))?`<div class="small muted">Two 3rd tones in a row: say <b>${syls(it.py).map((s,k)=>tg[k]===2&&toneOf(s)===3?esc(bare(s).replace(/[aeiouü]/,ch=>({a:'á',e:'é',i:'í',o:'ó',u:'ú','ü':'ǘ'})[ch])):esc(s)).join(' ')}</b></div>`:''}
    <div class="row vrow"><button class="btn icon ghost" id="model" aria-label="Listen">🔊</button><button class="mic" id="rec" aria-label="Say it">🎤</button><button class="btn icon ghost" id="play" ${last?'':'hidden'} aria-label="Play me">▶</button><button class="btn icon ghost ${showPitch?'on':''}" id="pg" aria-label="My pitch">〰️</button></div>
-   <div class="small muted" id="tmsg">Listen 🔊, then tap 🎤 and say it</div>
+   <div class="small muted" id="tmsg">Listen 🔊, then hold 🎤 while you say it</div>
    <div class="verdict" id="vd"></div>
    <div id="pb" ${showPitch?'':'hidden'}><canvas class="pitch" id="cv" width="680" height="360"></canvas>
    <div class="legend"><span><i style="background:var(--line)"></i>tone shape</span>${it.T&&hasClip(it.T,it.x)&&S().book?'<span><i style="background:var(--t4)"></i>the book</span>':''}<span><i style="background:var(--accent)"></i>you</span></div></div>
@@ -725,12 +735,12 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
   $('pg').onclick=()=>{showPitch=!showPitch;$('pb').hidden=!showPitch;$('pg').classList.toggle('on',showPitch)};
   wireSay(view());plot(it,null);$('model').onclick=()=>it.T?sayLine(it.T,it.x):speak(it.t);
   if(it.T&&hasClip(it.T,it.x)&&S().book&&!it.model)clipFrames(it.T.cd,it.x.clip).then(fr=>{if(!fr)return;const r=analyse(it,fr);if(r){it.model=r.lv;if(items[i]===it&&!$('rec').classList.contains('rec'))plot(it,null)}}).catch(()=>{});
-  $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else{const ce=exId&&exById(L,exId);if(ce)saveEx(ce.id,`${items.filter((x,k)=>good[k]).length}/${items.length}`);go(exId?'#lesson/'+id+'/ex':'#lesson/'+id)}};$('prev').onclick=()=>{i--;last=null;draw()};
+  holdMic($('rec'),()=>record(it));$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else{const ce=exId&&exById(L,exId);if(ce)saveEx(ce.id,`${items.filter((x,k)=>good[k]).length}/${items.length}`);go(exId?'#lesson/'+id+'/ex':'#lesson/'+id)}};$('prev').onclick=()=>{i--;last=null;draw()};
   $('play').onclick=()=>{if(last)new Audio(last).play()}};
- async function record(it){const b=$('rec');if(settleFirst(b,$('tmsg')))return;b.classList.add('rec');b.textContent='■';b.onclick=()=>{if(recStop)recStop()};$('tmsg').textContent='One moment…';
-  const {sr,rec}=await voiceTake({words:true,maxMs:4500,gap:22,onFrame:fr=>{if(showPitch)plot(it,fr)},onStart:()=>{$('tmsg').innerHTML='<b class="okc">Speak now</b>'}});
+ async function record(it){const b=$('rec');b.classList.add('rec');b.textContent='■';$('tmsg').textContent='One moment…';
+  const {sr,rec}=await voiceTake({words:true,maxMs:4500,gap:22,keepWhile:()=>b._held,onFrame:fr=>{if(showPitch)plot(it,fr)},onStart:()=>{$('tmsg').innerHTML='<b class="okc">Speak now</b>'}});
   $('tmsg').innerHTML='🔊 listen · ▶ you · 🎤 again';
-  b.classList.remove('rec');b.textContent='🎤';b.onclick=()=>record(it);const heard=sr&&sr.heard&&sr.heard[0];
+  b.classList.remove('rec');b.textContent='🎤';const heard=sr&&sr.heard&&sr.heard[0];
   if(rec.err&&!heard){$('vd').innerHTML=`<span class="warn">${recError(rec.err)}</span>`;return}
   if(rec.blob){last=URL.createObjectURL(rec.blob);const p=$('play');if(p)p.hidden=false}
   if(!rec.err){const v=analyse(it,rec.fr);if(items[i]===it)good[i]=good[i]||right(it,v);plot(it,rec.fr,v)}
@@ -767,13 +777,13 @@ function plot(it,fr,res){const cv=$('cv');if(!cv)return;const g=cv.getContext('2
 // Both start inside the tap. If this device can't do both at once (recognition interrupted while the
 // recording worked), it is remembered and later takes record only.
 let comboBad=(()=>{try{return localStorage.getItem('cl-local.nocombo')==='1'}catch(e){return false}})();
-function voiceTake({words=true,maxMs=4500,gap=28,onFrame,onStart}={}){
+function voiceTake({words=true,maxMs=4500,gap=28,onFrame,onStart,keepWhile}={}){
  stopAll();const useSR=words&&!!SR&&!srBroken&&!comboBad;
  // the recording's audio context is made here, inside the tap (on iPhone one made after the
  // microphone opens can stay suspended, every frame silent), and before recognition starts
  // (starting audio right after recognition has begun interrupts it)
  let ctx=null;try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{})}catch(e){}
- const srP=useSR?listen(true,maxMs+500).then(h=>({heard:h}),e=>({err:String(e)})):Promise.resolve(null);
+ const srP=useSR?listen(true,15000).then(h=>({heard:h}),e=>({err:String(e)})):Promise.resolve(null);
  const recP=(async()=>{let stream;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
   catch(e){const name=(e&&e.name)||'error';
@@ -789,7 +799,7 @@ function voiceTake({words=true,maxMs=4500,gap=28,onFrame,onStart}={}){
     const fin=blob=>{const state=ctx.state;stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}res({fr,blob,peak:peak>0?Math.round(20*Math.log10(peak)):-99,state})};
     if(mr&&mr.state!=='inactive'){let d=false;const out=()=>{if(d)return;d=true;fin(chunks.length?new Blob(chunks,{type:mr.mimeType||'audio/mp4'}):null)};mr.onstop=out;try{mr.stop()}catch(e){out()}setTimeout(out,1500)}else fin(null)};
    const tick=setInterval(()=>{an.getFloatTimeDomainData(buf);let r=0;for(let q=0;q<buf.length;q+=4)r+=buf[q]*buf[q];r=Math.sqrt(r/(buf.length/4));if(r>peak)peak=r;const f=yin(buf,ctx.sampleRate);fr.push(f);if(f>0){heard=true;quiet=0}else if(heard)quiet++;
-    if(onFrame)onFrame(fr);if(performance.now()-t0>maxMs||(heard&&quiet>gap))stop()},25);
+    if(onFrame)onFrame(fr);const held=keepWhile&&keepWhile();if(performance.now()-t0>(held?15000:maxMs)||(!held&&heard&&quiet>gap))stop()},25);
    recStop=stop})})();
  return Promise.all([srP,recP]).then(([sr,rec])=>{if(useSR&&rec&&!rec.err&&rec.peak<-60)comboFail();else if(sr&&sr.err&&rec&&!rec.err&&(sr.err==='aborted'||sr.err==='audio-capture'))comboFail();else if(sr&&sr.heard&&rec&&!rec.err)comboFails=0;return{sr,rec,usedSR:useSR}})}
 // two failed takes in a row (not one: leaving a card mid-take also interrupts recognition)
@@ -839,17 +849,17 @@ function flagQuiz(L,e){const pool=flagPool(L,e);const items=shuffle(pool);let i=
  const draw=()=>{if(i>=items.length)return end();const it=items[i];const opts=shuffle([it,...shuffle(pool.filter(x=>x!==it)).slice(0,3)]);
   const show=it.flag?`<img class="flagimg" alt="flag" src="https://flagcdn.com/w320/${it.flag.toLowerCase()}.png">`:it.emoji?`<div style="font-size:84px;line-height:1.2">${it.emoji}</div>`:`<div style="font-size:22px;font-weight:700">${esc(M(it))}</div>`;
   view().innerHTML=`<div class="progress">${i+1} / ${items.length} · ${esc(M(e))}</div>${e.about&&i===0?`<p class="muted small" style="margin:0">${esc(e.about)}</p>`:''}<div class="card center">${show}
-   <div class="choices ${s.pinyin?'':'nopy'}">${opts.map((o,k)=>`<button class="choice" data-k="${k}">${zh(o.t,o.py)}</button>`).join('')}</div>${say?`<div class="row" style="justify-content:center" id="fq-say"><button class="mic" id="fq-mic" aria-label="Say it">🎤</button></div><div class="muted small" id="fq-msg">Say it with 🎤, or tap the answer.</div>`:''}<div id="fb"></div></div>`;
+   <div class="choices ${s.pinyin?'':'nopy'}">${opts.map((o,k)=>`<button class="choice" data-k="${k}">${zh(o.t,o.py)}</button>`).join('')}</div>${say?`<div class="row" style="justify-content:center" id="fq-say"><button class="mic" id="fq-mic" aria-label="Say it">🎤</button></div><div class="muted small" id="fq-msg">Hold 🎤 and say it, or tap the answer.</div>`:''}<div id="fb"></div></div>`;
   view().querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const o=opts[+b.dataset.k],right=o===it;if(right)ok++;beep(right);
    view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(opts[+x.dataset.k]===it)x.classList.add('ok')});if(!right)b.classList.add('no');
    const fs=$('fq-say');if(fs)fs.remove();const fm=$('fq-msg');if(fm)fm.remove();stopListening();
    speak(it.t);$('fb').innerHTML=`<div class="row" style="justify-content:center"><span class="mean">${esc(M(it))}</span>${sp(it.t)}<button class="btn main" id="nx">Next ›</button></div>`;wireSay($('fb'));$('nx').onclick=()=>{i++;draw()}});
-  const mic=$('fq-mic');const sayIt=async()=>{if(settleFirst(mic,$('fq-msg')))return;stopAll();mic.classList.add('rec');mic.onclick=()=>stopListening();
+  const mic=$('fq-mic');const sayIt=async()=>{stopAll();mic.classList.add('rec');
    try{const heard=await listen();const j=judge(heard,opts.map(o=>o.t));
     if(j.score>=.8){view().querySelector(`[data-k="${j.which}"]`).click();const m=$('fb');if(m)m.insertAdjacentHTML('afterbegin',saidHTML(j.said));return}
     $('fq-msg').innerHTML=cleanZh(j.said)?`${saidHTML(j.said)}Not one of the answers. Try again, or tap the answer.`:`<span class="warn">${micError('no-speech')}</span>`}
    catch(x){$('fq-msg').innerHTML=`<span class="warn">${micError(x)}</span>`;if(srBroken){const fs=$('fq-say');if(fs)fs.remove()}}
-   const m2=$('fq-mic');if(m2){m2.classList.remove('rec');m2.onclick=sayIt}};if(mic)mic.onclick=sayIt};
+   const m2=$('fq-mic');if(m2)m2.classList.remove('rec')};holdMic(mic,sayIt)};
  const end=()=>{saveEx(e.id,`${ok}/${items.length}`);endCard(ok,items.length,()=>flagQuiz(L,e),'#lesson/'+L.id+'/ex',e.then?`<p class="muted" style="margin:0">${esc(M(e.then))} ${zh(e.then.example.t,e.then.example.py)}</p>`:'')};draw()}
 // Listen and choose: the book's recording plays one of two words; you pick its pinyin.
 function pairEx(L,e){let i=0,ok=0;const back='#lesson/'+L.id+'/ex';
@@ -991,11 +1001,11 @@ function drill(L,e,steps){const back='#lesson/'+L.id+'/ex';if(steps==='roles'&&!
   if(st.cue)speak(st.cue.t);
   if(st.free){const sb=$('sb');sb.innerHTML=`${canRecord||SR?'<button class="mic" id="fr">⏺</button>':''}<div id="fa" class="center"></div><div class="row" style="justify-content:center"><button class="btn main" id="nx">Next ›</button></div>`;
    // free answers: what you said, in characters, and your recording to listen back
-   const fr=$('fr');const free=async()=>{if(settleFirst(fr,$('fa')))return;fr.classList.add('rec');fr.textContent='■';fr.onclick=()=>{if(recStop)recStop()};$('fa').innerHTML='<span class="muted">One moment…</span>';
-    const {sr,rec}=await voiceTake({words:true,maxMs:10000,gap:60,onStart:()=>{$('fa').innerHTML='<b class="okc">Speak now</b>'}});
-    fr.classList.remove('rec');fr.textContent='⏺';fr.onclick=free;const heard=sr&&sr.heard&&sr.heard[0];
+   const fr=$('fr');const free=async()=>{fr.classList.add('rec');fr.textContent='■';$('fa').innerHTML='<span class="muted">One moment…</span>';
+    const {sr,rec}=await voiceTake({words:true,maxMs:10000,gap:60,keepWhile:()=>fr._held,onStart:()=>{$('fa').innerHTML='<b class="okc">Speak now</b>'}});
+    fr.classList.remove('rec');fr.textContent='⏺';const heard=sr&&sr.heard&&sr.heard[0];
     if(rec.err&&!heard){$('fa').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>`;return}
-    $('fa').innerHTML=`${sr?saidHTML(heard||''):'<span class="muted small">This device can\'t write down what you say.</span>'}${rec.blob?`<audio controls src="${URL.createObjectURL(rec.blob)}" style="width:100%"></audio>`:''}`};if(fr)fr.onclick=free;
+    $('fa').innerHTML=`${sr?saidHTML(heard||''):'<span class="muted small">This device can\'t write down what you say.</span>'}${rec.blob?`<audio controls src="${URL.createObjectURL(rec.blob)}" style="width:100%"></audio>`:''}`};holdMic(fr,free);
    $('nx').onclick=()=>{i++;draw()};return}
   speakBlock($('sb'),exp,async(good,tries,self)=>{counted++;if(good&&tries<=2)ok++;
    if(st.after&&good){$('after').hidden=false;const mi=$('mine');if(mi)mi.hidden=false;await speak(st.after.t);await new Promise(r=>setTimeout(r,500))}i++;draw()})};
@@ -1024,9 +1034,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.10.2";
+const APP_RELEASE="1.11.0";
 const APP_DATE="2026-12-02";
-const APP_VERSION="202612020748";
+const APP_VERSION="202612020801";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
