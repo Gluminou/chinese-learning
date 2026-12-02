@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11.2",
+    "date": "2026-12-02",
+    "notes": [
+      "“Words not checked” now says why (tones only on this phone) and offers to check words again with one tap"
+    ]
+  },
+  {
     "version": "1.11.1",
     "date": "2026-12-02",
     "notes": [

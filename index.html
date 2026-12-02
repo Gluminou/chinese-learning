@@ -649,11 +649,13 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
   const after=(sr,rec)=>{const noRec=!!rec.err;const v=noRec?null:analyse(itp,rec.fr);const j=sr&&sr.heard?judge(sr.heard,[w.t]):null;const want=targets(w.py).map(t=>t==='3h'?3:t);
    const bad=noRec?0:v?v.parts.filter((p,k)=>want[k]!==5&&p!==want[k]).length:n;const pass=(!j||j.score>=.8)&&!bad;if(pass&&!passed){passed=takes;partial=noRec||!j}
    lastBlob=rec.blob;const fr=$('vfront');if(fr)fr.remove();
-   const wordsChip=j?(j.score>=.8?'<span class="okc">words ✓</span>':''):`<span class="muted" title="${esc(sr&&sr.err&&sr.err!=='none'?sr.err:'not on this device')}">words not checked</span>`;
+   const wordsChip=j?(j.score>=.8?'<span class="okc">words ✓</span>':''):(comboBad&&SR?`<button class="linkish small" id="vcombo">words not checked (tones only on this phone): check words again</button>`:`<span class="muted">words not checked${sr&&sr.err&&sr.err!=='none'?' ('+esc(sr.err)+')':''}</span>`);
    $('vout').innerHTML=`<div class="center">${zh(w.t,w.py,'big')}<div style="font-size:17px">${esc(M(w))}</div></div>
     ${j?(j.score<.8?diffView(w,j.said):`<div class="center">${saidHTML(j.said)}</div>`):''}<div class="verdict" id="vd"></div>
     <div id="vpb" hidden><canvas class="pitch" id="cv" width="680" height="360"></canvas></div>`;
    plot(itp,noRec?null:rec.fr,v);$('vd').insertAdjacentHTML('afterbegin',wordsChip);
+   // the phone had switched to tones only: one tap tries words and tones together again
+   const vc=$('vcombo');if(vc)vc.onclick=()=>{setCombo(false);vc.outerHTML='<span class="muted">words checked again from the next take</span>'};
    if(noRec)$('vd').insertAdjacentHTML('beforeend',`<span class="muted">${rec.err==='too early'?'tones not checked: wait for “Speak now”':'tones not checked'}</span>`);
    // one row: 🔊 the word · ▶ you · 🎤 again · 〰️ pitch
    const row=$('vrow');row.querySelectorAll('.vx').forEach(x=>x.remove());$('vmic').classList.add('sm');
@@ -1037,9 +1039,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.11.1";
+const APP_RELEASE="1.11.2";
 const APP_DATE="2026-12-02";
-const APP_VERSION="202612020808";
+const APP_VERSION="202612020811";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
