@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.10.1",
+    "date": "2026-12-02",
+    "notes": [
+      "Microphone on iPhone: tapping 🎤 while the sentence is still being read (or just after) no longer fails with “listening was interrupted”: the sound stops, “One moment…”, then “Tap 🎤 now and speak”",
+      "If it is still interrupted, the message says what was playing, to find the cause"
+    ]
+  },
+  {
     "version": "1.10.0",
     "date": "2026-12-02",
     "notes": [

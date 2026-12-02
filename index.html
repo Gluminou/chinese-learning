@@ -263,7 +263,7 @@ function speak(text,rate,v,plain){return new Promise(res=>{
  const busy=speechSynthesis.speaking||speechSynthesis.pending;if(busy)try{speechSynthesis.cancel()}catch(e){}
  const u=new SpeechSynthesisUtterance(sayText(text));u.lang=vv&&vv.lang?vv.lang.replace('_','-'):'zh-CN';if(vv&&!plain)u.voice=vv;u.rate=rate||S().rate;
  const rec=lastSpeak={voice:vv?vv.name:'',plain:!!plain,started:false,ms:0,error:''};const t0=Date.now();
- let done=false;const fin=ok=>{if(!done){done=true;rec.ms=Date.now()-t0;res(ok)}};
+ let done=false;const fin=ok=>{soundEnd=Date.now();if(!done){done=true;rec.ms=Date.now()-t0;res(ok)}};
  u.onstart=()=>{rec.started=true};u.onend=()=>fin(true);
  u.onerror=e=>{rec.error=(e&&e.error)||'error';if(!v&&vv&&!vv.localService&&e&&e.error!=='interrupted'&&e.error!=='canceled'){const loc=zhVoices().find(x=>x.localService);if(loc){done=true;speak(text,rate,loc).then(res);return}}fin(false)};
  // Some phones accept the sentence but never start it with the chosen voice object: try once more
@@ -303,8 +303,19 @@ async function trackURL(n){const f=trackFile(n);if(!f)return null;if(trackURLs[f
  const b=await trackBlob(f);if(!b)return null;return trackURLs[f]=URL.createObjectURL(new Blob([b],{type:'audio/mpeg'}))}
 const player=new Audio();player.preload='auto';let clipEnd=null;
 function stopClip(){if(clipEnd){const f=clipEnd;clipEnd=null;f(true)}try{player.pause()}catch(e){}}
+// On iPhone, listening started while a sound plays, or within about a second after it stops, is cut
+// off ("aborted"). A tap on 🎤 in that moment stops the sound and asks for one more tap instead of
+// failing; the error message says what was playing when it happened.
+let soundEnd=0;
+const soundBusy=()=>{try{return(hasTTS&&(speechSynthesis.speaking||speechSynthesis.pending))||(!player.paused&&!player.ended)||Date.now()-soundEnd<1200}catch(e){return false}};
+const soundNote=()=>{let t='';try{t=hasTTS&&(speechSynthesis.speaking||speechSynthesis.pending)?'voice playing':!player.paused?'recording playing':soundEnd?`${((Date.now()-soundEnd)/1000).toFixed(1)} s after the last sound`:'no sound before'}catch(e){}return t};
+// a tap on 🎤 while a sound is still playing (or just stopped) stops it, waits a moment, then asks for
+// the tap that really listens; returns true when it did that
+function settleFirst(btn,msgEl){if(!soundBusy())return false;stopAll();
+ if(msgEl)msgEl.innerHTML='<span class="muted">One moment…</span>';if(btn)btn.disabled=true;
+ setTimeout(()=>{if(btn)btn.disabled=false;if(msgEl&&document.body.contains(msgEl))msgEl.innerHTML='<b class="okc">Tap 🎤 now and speak</b>'},1300);return true}
 function playClip(url,[a,b]){stopClip();return new Promise(async res=>{
- let done=false;const fin=ok=>{if(done)return;done=true;clipEnd=null;try{player.pause()}catch(e){}res(ok)};clipEnd=fin;
+ let done=false;const fin=ok=>{soundEnd=Date.now();if(done)return;done=true;clipEnd=null;try{player.pause()}catch(e){}res(ok)};clipEnd=fin;
  if(player.src!==url){player.src=url;player.load()}
  if(player.readyState<1)await new Promise(r=>{player.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,4000)});
  if(done)return;try{player.currentTime=a}catch(e){}
@@ -398,10 +409,11 @@ function speakBlock(el,expect,done){
   const n=$('sb-next');if(n)n.onclick=()=>done(true,tries);const sf=$('sb-self');if(sf)sf.onclick=()=>{stopAll();done(true,tries,true)};
   const tr=$('sb-torec');if(tr)tr.onclick=()=>{mode='rec';draw()};
   const sk=$('sb-skip');if(sk)sk.onclick=()=>{stopAll();done(false,tries)}};
- async function go1(){tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');b.onclick=()=>stopListening();
+ async function go1(){if(soundBusy()){draw('<span id="sb-st"></span>','');settleFirst($('sb-mic'),$('sb-st'));return}
+  const note=soundNote();tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');b.onclick=()=>stopListening();
   try{const heard=await listen();const j=judge(heard,targets);const ok=j.score>=.8;if(!cleanZh(j.said)){draw(`<span class="warn">${micError('no-speech')}</span>`,'');return}const x=expect[j.which]||expect[0];
    draw(ok?`<div class="okc" style="font-weight:700">✓ Well said</div>${saidHTML(j.said)}`:`<div class="heard badc">✗</div>${x?diffView(x,j.said):''}`,ok?'ok':'');if(ok)beep(true)}
-  catch(e){draw(`<span class="warn">${micError(e)}</span>`,'')}}
+  catch(e){draw(`<span class="warn">${micError(e)}</span>${e==='aborted'?`<br><span class="muted small">(${esc(note)})</span>`:''}`,'')}}
  async function rec1(){tries++;stopAll();const b=$('sb-rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>recStop&&recStop();
   try{const url=await recordClip(5000);draw(`<audio controls src="${url}" style="width:100%"></audio><span class="muted small">Compare with 🔊, then say how it went.</span>`,'')}catch(e){draw(`<span class="warn">${micError('not-allowed')}</span>`,'')}}
  draw();return{retry:()=>{tries=0;draw()}}}
@@ -410,7 +422,7 @@ function speakBlock(el,expect,done){
 let actx;function beep(ok){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();if(actx.state!=='running')actx.resume();
  const t=actx.currentTime,notes=ok?[660,880]:[300,220];notes.forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=f;
  g.gain.setValueAtTime(0,t+i*.12);g.gain.linearRampToValueAtTime(.14,t+i*.12+.01);g.gain.exponentialRampToValueAtTime(.001,t+i*.12+.25);o.connect(g);g.connect(actx.destination);o.start(t+i*.12);o.stop(t+i*.12+.3)});
- clearTimeout(beep.q);beep.q=setTimeout(()=>{try{if(actx.state==='running')actx.suspend()}catch(e){}},700)}catch(e){}}
+ soundEnd=Date.now()+400;clearTimeout(beep.q);beep.q=setTimeout(()=>{try{if(actx.state==='running')actx.suspend()}catch(e){}},700)}catch(e){}}
 
 /* ---------- spaced repetition (FSRS, vendor/ts-fsrs) ---------- */
 // One card per word and skill: read (characters → sound and meaning), listen (sound → meaning),
@@ -631,7 +643,7 @@ function review(scope){busy=true;leave=()=>{busy=false;document.onkeydown=null};
    result(gradeNow(),pass?(takes===1?ok:'<span class="okc" style="font-weight:700">✓ Got it on a later try</span>'):no(bad?(bad===1?'One tone off':'Tones off'):'Not the right word'),true)};
   // The recording starts a moment after the tap (the phone opens the microphone): "Speak now" shows
   // when it really listens. A word said before that is still checked for the words, not the tones.
-  async function take(){const b=$('vmic');if(!b)return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">One moment…</span>';
+  async function take(){const b=$('vmic');if(!b)return;if(settleFirst(b,$('vmsg')))return;b.classList.add('rec');b.textContent='■';$('vmsg').innerHTML='<span class="muted">One moment…</span>';
    const P=voiceTake({words:true,maxMs:2500+n*700,onStart:()=>{$('vmsg').innerHTML='<b class="okc">Speak now</b>'}});b.onclick=()=>{if(recStop)recStop()};const {sr,rec}=await P;
    if(!$('vmic'))return;b.classList.remove('rec');b.textContent='🎤';b.onclick=take;
    if(rec.err&&!(sr&&sr.heard&&sr.heard.length)){$('vmsg').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>${comboBad?'<br><span class="muted">Tap 🎤 again: the next takes record your voice for the tones.</span>':''}`;return}
@@ -706,7 +718,7 @@ function tones(id,exId){const L=lesson(id);const items=toneItems(L,exId);let i=0
   if(it.T&&hasClip(it.T,it.x)&&S().book&&!it.model)clipFrames(it.T.cd,it.x.clip).then(fr=>{if(!fr)return;const r=analyse(it,fr);if(r){it.model=r.lv;if(items[i]===it&&!$('rec').classList.contains('rec'))plot(it,null)}}).catch(()=>{});
   $('rec').onclick=()=>record(it);$('nxt').onclick=()=>{if(i<items.length-1){i++;last=null;draw()}else{const ce=exId&&exById(L,exId);if(ce)saveEx(ce.id,`${items.filter((x,k)=>good[k]).length}/${items.length}`);go(exId?'#lesson/'+id+'/ex':'#lesson/'+id)}};$('prev').onclick=()=>{i--;last=null;draw()};
   $('play').onclick=()=>{if(last)new Audio(last).play()}};
- async function record(it){const b=$('rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>{if(recStop)recStop()};$('tmsg').textContent='One moment…';
+ async function record(it){const b=$('rec');if(settleFirst(b,$('tmsg')))return;b.classList.add('rec');b.textContent='■';b.onclick=()=>{if(recStop)recStop()};$('tmsg').textContent='One moment…';
   const {sr,rec}=await voiceTake({words:true,maxMs:4500,gap:22,onFrame:fr=>{if(showPitch)plot(it,fr)},onStart:()=>{$('tmsg').innerHTML='<b class="okc">Speak now</b>'}});
   $('tmsg').innerHTML='🔊 listen · ▶ you · 🎤 again';
   b.classList.remove('rec');b.textContent='🎤';b.onclick=()=>record(it);const heard=sr&&sr.heard&&sr.heard[0];
@@ -823,7 +835,7 @@ function flagQuiz(L,e){const pool=flagPool(L,e);const items=shuffle(pool);let i=
    view().querySelectorAll('[data-k]').forEach(x=>{x.disabled=true;if(opts[+x.dataset.k]===it)x.classList.add('ok')});if(!right)b.classList.add('no');
    const fs=$('fq-say');if(fs)fs.remove();const fm=$('fq-msg');if(fm)fm.remove();stopListening();
    speak(it.t);$('fb').innerHTML=`<div class="row" style="justify-content:center"><span class="mean">${esc(M(it))}</span>${sp(it.t)}<button class="btn main" id="nx">Next ›</button></div>`;wireSay($('fb'));$('nx').onclick=()=>{i++;draw()}});
-  const mic=$('fq-mic');const sayIt=async()=>{stopAll();mic.classList.add('rec');mic.onclick=()=>stopListening();
+  const mic=$('fq-mic');const sayIt=async()=>{if(settleFirst(mic,$('fq-msg')))return;stopAll();mic.classList.add('rec');mic.onclick=()=>stopListening();
    try{const heard=await listen();const j=judge(heard,opts.map(o=>o.t));
     if(j.score>=.8){view().querySelector(`[data-k="${j.which}"]`).click();const m=$('fb');if(m)m.insertAdjacentHTML('afterbegin',saidHTML(j.said));return}
     $('fq-msg').innerHTML=cleanZh(j.said)?`${saidHTML(j.said)}Not one of the answers. Try again, or tap the answer.`:`<span class="warn">${micError('no-speech')}</span>`}
@@ -970,7 +982,7 @@ function drill(L,e,steps){const back='#lesson/'+L.id+'/ex';if(steps==='roles'&&!
   if(st.cue)speak(st.cue.t);
   if(st.free){const sb=$('sb');sb.innerHTML=`${canRecord||SR?'<button class="mic" id="fr">⏺</button>':''}<div id="fa" class="center"></div><div class="row" style="justify-content:center"><button class="btn main" id="nx">Next ›</button></div>`;
    // free answers: what you said, in characters, and your recording to listen back
-   const fr=$('fr');const free=async()=>{fr.classList.add('rec');fr.textContent='■';fr.onclick=()=>{if(recStop)recStop()};$('fa').innerHTML='<span class="muted">One moment…</span>';
+   const fr=$('fr');const free=async()=>{if(settleFirst(fr,$('fa')))return;fr.classList.add('rec');fr.textContent='■';fr.onclick=()=>{if(recStop)recStop()};$('fa').innerHTML='<span class="muted">One moment…</span>';
     const {sr,rec}=await voiceTake({words:true,maxMs:10000,gap:60,onStart:()=>{$('fa').innerHTML='<b class="okc">Speak now</b>'}});
     fr.classList.remove('rec');fr.textContent='⏺';fr.onclick=free;const heard=sr&&sr.heard&&sr.heard[0];
     if(rec.err&&!heard){$('fa').innerHTML=`<span class="warn">${sr&&sr.err&&sr.err!=='none'?micError(sr.err):recError(rec.err)}</span>`;return}
@@ -1003,9 +1015,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.10.0";
+const APP_RELEASE="1.10.1";
 const APP_DATE="2026-12-02";
-const APP_VERSION="202612020729";
+const APP_VERSION="202612020742";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
