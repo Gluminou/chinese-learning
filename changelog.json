@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.11.1",
+    "date": "2026-12-02",
+    "notes": [
+      "Microphone on iPhone: the words heard so far are kept as you speak, so a phone that stops with no final answer (“listening was interrupted” after several seconds) still writes down what you said",
+      "After you release 🎤 the app keeps listening half a second more, for the end of the last word",
+      "Long sentences: listening lasts up to 15 seconds while you hold"
+    ]
+  },
+  {
     "version": "1.11.0",
     "date": "2026-12-02",
     "notes": [

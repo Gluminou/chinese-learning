@@ -312,7 +312,7 @@ const soundBusy=()=>{try{return(hasTTS&&(speechSynthesis.speaking||speechSynthes
 const soundNote=()=>{let t='';try{t=hasTTS&&(speechSynthesis.speaking||speechSynthesis.pending)?'voice playing':!player.paused?'recording playing':soundEnd?`${((Date.now()-soundEnd)/1000).toFixed(1)} s after the last sound`:'no sound before'}catch(e){}return t};
 // 🎤 is held while you speak, like a voice message: pressing stops every other sound and starts
 // listening, releasing ends it. A quick tap also works: tap to start, then silence or a second tap ends it.
-function finishMic(){softStopListening();if(recStop)recStop()}
+function finishMic(){setTimeout(()=>{softStopListening();if(recStop)recStop()},500)}
 function holdMic(btn,start){if(!btn)return;btn.classList.add('hold');btn.oncontextmenu=e=>e.preventDefault();btn._held=false;btn._running=false;let down=0;
  const go=()=>{btn._running=true;let p;try{p=start()}catch(e){btn._running=false;return}Promise.resolve(p).finally(()=>{btn._running=false})};
  btn.onpointerdown=e=>{if(e.button>0)return;e.preventDefault();try{btn.setPointerCapture(e.pointerId)}catch(x){}
@@ -353,23 +353,26 @@ let srBroken=false;
 const SR_BREAKS=['timeout','audio-capture','service-not-allowed','start','network'];
 // lastListen: how the last listening ended, for the messages (how long it ran, retried or not)
 let lastListen=null;
-function listen(soft,ms=7000){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');return}
- const got=[];let settled=false,w1,w2,tries=0,t0=Date.now(),r=null;
+function listen(soft,ms=15000){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');return}
+ const got=[];let partial=[],settled=false,w1,w2,tries=0,t0=Date.now(),r=null;
  const end=(ok,v)=>{if(settled)return;settled=true;clearTimeout(w1);clearTimeout(w2);listening=null;lastListen={ms:Date.now()-t0,tries,err:ok?'':v};if(ok)res(v);else{if(!soft&&SR_BREAKS.includes(v))srBroken=true;rej(v)}};
  // iPhone sometimes cuts listening off the moment it starts ("aborted"): then it starts once more
  // straight away, still within the tap
  const attempt=()=>{tries++;let failed=null;const started=Date.now();
   try{r=new SR()}catch(e){srBroken=true;end(false,'start');return}
-  r.lang='zh-CN';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;const me=r;
-  r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript);if(got.length)try{me.stop()}catch(e){}};
+  r.lang='zh-CN';r.interimResults=true;r.maxAlternatives=5;r.continuous=false;const me=r;
+  // final results are the answer; the latest partial ones are kept in case none comes
+  r.onresult=e=>{const fin=[],part=[];for(const x of e.results)for(const a of x)(x.isFinal?fin:part).push(a.transcript);
+   if(fin.length){got.push(...fin);try{me.stop()}catch(e){}}else if(part.some(t=>cleanZh(t)))partial=part};
   r.onerror=e=>{failed=e.error||'error'};
   r.onend=()=>{if(settled||me!==r)return;
    if(failed==='aborted'&&!got.length&&!me.byUs&&tries<2&&Date.now()-started<1500){attempt();return}
+   if(!got.length&&partial.length)got.push(...partial);
    if(failed&&!got.length)end(false,failed);else end(true,got)};
   try{r.start();listening=r}catch(e){if(tries<2){setTimeout(attempt,50);return}end(false,'start')}};
  attempt();
  w1=setTimeout(()=>{try{r&&r.stop()}catch(e){}},ms);
- w2=setTimeout(()=>{try{r&&r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},ms+3000)})}
+ w2=setTimeout(()=>{try{r&&r.abort()}catch(e){}if(!got.length&&partial.length)got.push(...partial);if(got.length)end(true,got);else end(false,'timeout')},ms+3000)})}
 function softStopListening(){if(listening)try{listening.stop()}catch(e){}}
 function stopListening(){if(listening){const r=listening;listening=null;r.byUs=true;try{r.abort()}catch(e){}}}
 function stopAll(){stopListening();try{if(typeof actx!=='undefined'&&actx){const c=actx;actx=null;c.close()}}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
@@ -410,7 +413,7 @@ function judge(heard,targets){let best=0,said=heard[0]||'',which=0;
  return{score:best,said,which}}
 // what the browser said when the microphone couldn't be opened for recording
 const recError=n=>n==='NotAllowedError'||n==='SecurityError'?'The microphone is blocked for this app. Allow it in the settings (on iPhone: Settings, Safari, Microphone), then try again.':n==='NotFoundError'?'No microphone found on this device.':`The microphone is busy (${esc(n||'error')}): another app may be using it. Try again.`;
-const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='aborted'?'Listening was interrupted, often by a sound still playing. Tap 🎤 again.':e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
+const micError=e=>e==='not-allowed'?'The microphone is blocked. Allow it for this site in the settings, then try again.':e==='service-not-allowed'?'Speech recognition is off on this device (on iPhone: Settings, Siri, and Dictation must be on). Record yourself and compare instead.':e==='no-speech'?'I heard nothing. Speak a little louder, close to the device.':e==='language-not-supported'?'This device can\'t listen to Mandarin. Record yourself and compare instead.':e==='aborted'?(lastListen&&lastListen.ms>1500?'The phone stopped listening without writing down any words. Hold 🎤 again and speak a little more slowly.':'Listening was interrupted. Hold 🎤 again.'):e==='timeout'?'The device stopped answering while listening. Record yourself and compare instead.':`I couldn't listen (${esc(String(e))}). Record yourself and compare instead.`;
 const canRecord=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
 let recStop=null;
 async function recordClip(ms=4000){const st=await navigator.mediaDevices.getUserMedia({audio:true});const mr=new MediaRecorder(st),ch=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};
@@ -1034,9 +1037,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.11.0";
+const APP_RELEASE="1.11.1";
 const APP_DATE="2026-12-02";
-const APP_VERSION="202612020801";
+const APP_VERSION="202612020808";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):

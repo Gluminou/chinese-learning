@@ -1,9 +1,10 @@
 {
-  "v": "202612020801",
-  "version": "1.11.0",
+  "v": "202612020808",
+  "version": "1.11.1",
   "date": "2026-12-02",
   "notes": [
-    "🎤 is now held while you speak, like a voice message: pressing stops every other sound and starts listening, releasing ends it; pauses no longer cut you off while you hold",
-    "A quick tap still works: tap to start, then silence or a second tap ends it"
+    "Microphone on iPhone: the words heard so far are kept as you speak, so a phone that stops with no final answer (“listening was interrupted” after several seconds) still writes down what you said",
+    "After you release 🎤 the app keeps listening half a second more, for the end of the last word",
+    "Long sentences: listening lasts up to 15 seconds while you hold"
   ]
 }
