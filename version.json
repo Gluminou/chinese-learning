@@ -1,11 +1,9 @@
 {
-  "v": "202612020714",
-  "version": "1.9.0",
+  "v": "202612020729",
+  "version": "1.10.0",
   "date": "2026-12-02",
   "notes": [
-    "What you said, in characters with pinyin, everywhere the app listens: speaking exercises, free answers (now written down as well as recorded), read aloud and tones, review cards, saying the answer",
-    "Pinyin for any character (the 6,763 common ones), not only the lessons' words",
-    "Read aloud / Tones: 🎤 works again after the first take; simpler screen: the word, one row of buttons (🔊 ▶ 🎤 〰️), a chip per syllable; the pitch graph on request",
-    "Listening sheets without answers yet: practice only, no colour in the list, and no more mention of sending anything"
+    "Listening sheets now check you: tick, choose or match while the CD plays, then Check: score, right and wrong answers marked, and the book's listening script to read along (characters, pinyin, meaning, 🔊)",
+    "Microphone on iPhone: the beep's sound engine goes quiet right after each beep, and the recording is prepared before listening starts, so listening is no longer cut off (“listening was interrupted”)"
   ]
 }

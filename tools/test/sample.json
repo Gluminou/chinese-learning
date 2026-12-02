@@ -144,6 +144,19 @@
         "py": "mā"
        }
       ]
+     ],
+     "key": [
+      0
+     ],
+     "script": [
+      {
+       "n": 1,
+       "who": "A",
+       "t": "你好！",
+       "py": "nǐ hǎo",
+       "en": "Hello!",
+       "fr": "Bonjour !"
+      }
      ]
     },
     {
@@ -278,7 +291,49 @@
        "t": "在家。",
        "py": "zài jiā"
       }
-     }
+     },
+     "key": [
+      "a"
+     ]
+    },
+    {
+     "id": "L01-e10",
+     "n": 10,
+     "kind": "listenGrid",
+     "en": "Listen and tick the right answers.",
+     "fr": "Écoute et coche les bonnes réponses.",
+     "cd": 1,
+     "rows": [
+      {
+       "t": "爸爸去过",
+       "py": "bà ba qù guo"
+      },
+      {
+       "t": "我去过",
+       "py": "wǒ qù guo"
+      }
+     ],
+     "cols": [
+      "GB",
+      "FR"
+     ],
+     "key": [
+      [
+       "GB"
+      ],
+      [
+       "GB",
+       "FR"
+      ]
+     ],
+     "script": [
+      {
+       "t": "爸爸去过英国。",
+       "py": "bà ba qù guo yīng guó",
+       "en": "Dad has been to Britain.",
+       "fr": "Papa est allé en Angleterre."
+      }
+     ]
     }
    ]
   }

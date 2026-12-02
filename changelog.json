@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.10.0",
+    "date": "2026-12-02",
+    "notes": [
+      "Listening sheets now check you: tick, choose or match while the CD plays, then Check: score, right and wrong answers marked, and the book's listening script to read along (characters, pinyin, meaning, 🔊)",
+      "Microphone on iPhone: the beep's sound engine goes quiet right after each beep, and the recording is prepared before listening starts, so listening is no longer cut off (“listening was interrupted”)"
+    ]
+  },
+  {
     "version": "1.9.0",
     "date": "2026-12-02",
     "notes": [

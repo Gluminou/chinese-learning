@@ -60,4 +60,4 @@ In `vendor/`, unchanged copies: [ts-fsrs](https://github.com/open-spaced-repetit
 
 `icon-*.png` are drawn by `tools/icons.py` of Gluminou/app-common (a speech bubble with the four tone marks); the drawing is in `tools/icon.py` here until it is added there.
 - **What you said**: wherever the app listens to you (speaking exercises, free answers, read aloud, review cards, saying the answer), it writes what it heard in characters with pinyin: the lessons' readings first, then the most common reading of any character (`vendor/pinyin-chars.js`, made by `npm install --no-save pinyin-pro@3.29.5 && node tools/pinyin-table.mjs`; the CI remakes it and checks it's identical).
-- **Listening sheets without answers yet** (the answers are in the book's listening scripts, not yet transcribed): practice only, no colour in the exercise list.
+- **Listening sheets** (tick, choose, match while the CD track plays): checked against the answers from the book's listening scripts (`key`), then the script to read along (`script`: characters, pinyin, English, French). A sheet without a key yet is practice only, with no colour in the exercise list.

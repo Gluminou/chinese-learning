@@ -98,9 +98,24 @@ for (const L of C.lessons || []) {
       if (!Array.isArray(e.clips) || !Array.isArray(e.items) || e.clips.length !== e.items.length) bad.push(`${w} ${e.id}: needs one clip per item`);
       (e.clips || []).forEach((c, i) => { if (!span(c)) bad.push(`${w} ${e.id}: clip ${i + 1} must be [start, end] in seconds`); });
     }
-    if (e.key) {
+    // answers: a grid has the columns to tick in each row; a match has one letter per name, each used
+    // once; anything else has the index of the right choice for each item
+    if (e.key && e.kind === 'listenGrid') {
+      if (!Array.isArray(e.key) || e.key.length !== (e.rows || []).length) bad.push(`${w} ${e.id}: needs one list of columns per row in key`);
+      else e.key.forEach((cols, i) => { if (!Array.isArray(cols) || cols.some(c => !(e.cols || []).includes(c))) bad.push(`${w} ${e.id}: row ${i + 1} ticks a column that doesn't exist`); });
+    } else if (e.key && e.kind === 'listenMatch') {
+      const letters = Object.keys(e.answers || {});
+      if (!Array.isArray(e.key) || e.key.length !== (e.names || []).length) bad.push(`${w} ${e.id}: needs one letter per name in key`);
+      else { e.key.forEach((k, i) => { if (!letters.includes(k)) bad.push(`${w} ${e.id}: name ${i + 1} is matched to "${k}", not one of the answers`); });
+        if (new Set(e.key).size !== e.key.length) bad.push(`${w} ${e.id}: an answer is used twice in key`); }
+    } else if (e.key) {
       if (!Array.isArray(e.key) || !Array.isArray(e.items) || e.key.length !== e.items.length) bad.push(`${w} ${e.id}: needs one answer per item in key`);
       else e.key.forEach((k, i) => { if (!Number.isInteger(k) || k < 0 || !Array.isArray(e.items[i]) || k >= e.items[i].length) bad.push(`${w} ${e.id}: answer ${i + 1} is not one of its choices`); });
+    }
+    // the listening script: lines with characters, pinyin and both meanings
+    if (e.script) {
+      if (!Array.isArray(e.script) || !e.script.length) bad.push(`${w} ${e.id}: script must be a list of lines`);
+      else e.script.forEach((x, i) => { if (!x.t || !x.en || !x.fr) bad.push(`${w} ${e.id}: script line ${i + 1} needs t, en and fr`); });
     }
   }
 }

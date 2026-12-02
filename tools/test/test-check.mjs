@@ -36,5 +36,11 @@ expect('clips without a track file', mut(c => c.lessons[0].texts[0].cd = 7), fal
 expect('listening exercise: a clip missing', mut(c => c.lessons[0].exercises[1].clips.pop()), false, 'one clip per item');
 expect('listening exercise: answer out of range', mut(c => c.lessons[0].exercises[1].key = [1, 2]), false, 'not one of its choices');
 
+const ex = (c, kind) => c.lessons[0].exercises.find(e => e.kind === kind);
+expect('grid: a column that does not exist', mut(c => ex(c, 'listenGrid').key[0] = ['JP']), false, "doesn't exist");
+expect('grid: one list per row', mut(c => ex(c, 'listenGrid').key.pop()), false, 'one list of columns per row');
+expect('match: a letter that is not an answer', mut(c => ex(c, 'listenMatch').key = ['z']), false, 'not one of the answers');
+expect('script line without French', mut(c => delete ex(c, 'listenGrid').script[0].fr), false, 'needs t, en and fr');
+
 if (failed) { console.error(`\n${failed} test(s) failed`); process.exit(1); }
 console.log('\nContent checker: all tests pass.');
