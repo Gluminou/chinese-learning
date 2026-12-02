@@ -1,9 +1,10 @@
 {
-  "v": "202612020742",
-  "version": "1.10.1",
+  "v": "202612020748",
+  "version": "1.10.2",
   "date": "2026-12-02",
   "notes": [
-    "Microphone on iPhone: tapping 🎤 while the sentence is still being read (or just after) no longer fails with “listening was interrupted”: the sound stops, “One moment…”, then “Tap 🎤 now and speak”",
-    "If it is still interrupted, the message says what was playing, to find the cause"
+    "Microphone on iPhone: when listening is cut off the moment it starts, the app starts it once more straight away, inside the same tap",
+    "The right/wrong beep's sound engine is now closed after each beep, not just paused",
+    "If it is still interrupted, the grey line also says how long it listened and how many times it started"
   ]
 }

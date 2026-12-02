@@ -340,19 +340,28 @@ let listening=null;
 // it's aborted and recognition is left aside for this visit (the speaking blocks then record you).
 let srBroken=false;
 const SR_BREAKS=['timeout','audio-capture','service-not-allowed','start','network'];
+// lastListen: how the last listening ended, for the messages (how long it ran, retried or not)
+let lastListen=null;
 function listen(soft,ms=7000){return new Promise((res,rej)=>{if(!SR||srBroken){rej('none');return}
- let r;try{r=new SR()}catch(e){srBroken=true;rej('start');return}
- r.lang='zh-CN';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;const got=[];let failed=null,settled=false,w1,w2;
- const end=(ok,v)=>{if(settled)return;settled=true;clearTimeout(w1);clearTimeout(w2);listening=null;if(ok)res(v);else{if(!soft&&SR_BREAKS.includes(v))srBroken=true;rej(v)}};
- r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript);if(got.length)try{r.stop()}catch(e){}};
- r.onerror=e=>{failed=e.error||'error'};
- r.onend=()=>{if(failed&&!got.length)end(false,failed);else end(true,got)};
- try{r.start();listening=r}catch(e){end(false,'start');return}
- w1=setTimeout(()=>{try{r.stop()}catch(e){}},ms);
- w2=setTimeout(()=>{try{r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},ms+3000)})}
+ const got=[];let settled=false,w1,w2,tries=0,t0=Date.now(),r=null;
+ const end=(ok,v)=>{if(settled)return;settled=true;clearTimeout(w1);clearTimeout(w2);listening=null;lastListen={ms:Date.now()-t0,tries,err:ok?'':v};if(ok)res(v);else{if(!soft&&SR_BREAKS.includes(v))srBroken=true;rej(v)}};
+ // iPhone sometimes cuts listening off the moment it starts ("aborted"): then it starts once more
+ // straight away, still within the tap
+ const attempt=()=>{tries++;let failed=null;const started=Date.now();
+  try{r=new SR()}catch(e){srBroken=true;end(false,'start');return}
+  r.lang='zh-CN';r.interimResults=false;r.maxAlternatives=5;r.continuous=false;const me=r;
+  r.onresult=e=>{for(const x of e.results)for(const a of x)got.push(a.transcript);if(got.length)try{me.stop()}catch(e){}};
+  r.onerror=e=>{failed=e.error||'error'};
+  r.onend=()=>{if(settled||me!==r)return;
+   if(failed==='aborted'&&!got.length&&!me.byUs&&tries<2&&Date.now()-started<1500){attempt();return}
+   if(failed&&!got.length)end(false,failed);else end(true,got)};
+  try{r.start();listening=r}catch(e){if(tries<2){setTimeout(attempt,50);return}end(false,'start')}};
+ attempt();
+ w1=setTimeout(()=>{try{r&&r.stop()}catch(e){}},ms);
+ w2=setTimeout(()=>{try{r&&r.abort()}catch(e){}if(got.length)end(true,got);else end(false,'timeout')},ms+3000)})}
 function softStopListening(){if(listening)try{listening.stop()}catch(e){}}
-function stopListening(){if(listening){const r=listening;listening=null;try{r.abort()}catch(e){}}}
-function stopAll(){stopListening();try{if(typeof actx!=='undefined'&&actx&&actx.state==='running')actx.suspend()}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
+function stopListening(){if(listening){const r=listening;listening=null;r.byUs=true;try{r.abort()}catch(e){}}}
+function stopAll(){stopListening();try{if(typeof actx!=='undefined'&&actx){const c=actx;actx=null;c.close()}}catch(e){}if(hasTTS)try{speechSynthesis.cancel()}catch(e){}if(recStop)recStop();if(typeof stopClip==='function')stopClip()}
 const cleanZh=s=>String(s).replace(/[^㐀-鿿0-9a-z]/gi,'').toLowerCase();
 function lev(a,b){const m=[...a],n=[...b];let p=Array.from({length:n.length+1},(_,i)=>i);for(let i=1;i<=m.length;i++){const c=[i];for(let j=1;j<=n.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(m[i-1]===n[j-1]?0:1));p=c}return p[n.length]}
 // Pinyin of single characters, from everything in the lessons: shows what the device heard with pinyin.
@@ -413,7 +422,7 @@ function speakBlock(el,expect,done){
   const note=soundNote();tries++;stopAll();const b=$('sb-mic');b.classList.add('rec');b.onclick=()=>stopListening();
   try{const heard=await listen();const j=judge(heard,targets);const ok=j.score>=.8;if(!cleanZh(j.said)){draw(`<span class="warn">${micError('no-speech')}</span>`,'');return}const x=expect[j.which]||expect[0];
    draw(ok?`<div class="okc" style="font-weight:700">✓ Well said</div>${saidHTML(j.said)}`:`<div class="heard badc">✗</div>${x?diffView(x,j.said):''}`,ok?'ok':'');if(ok)beep(true)}
-  catch(e){draw(`<span class="warn">${micError(e)}</span>${e==='aborted'?`<br><span class="muted small">(${esc(note)})</span>`:''}`,'')}}
+  catch(e){draw(`<span class="warn">${micError(e)}</span>${e==='aborted'?`<br><span class="muted small">(${esc(note)}; stopped after ${lastListen?(lastListen.ms/1000).toFixed(1):'?'} s, ${lastListen?lastListen.tries:'?'} start${lastListen&&lastListen.tries>1?'s':''})</span>`:''}`,'')}}
  async function rec1(){tries++;stopAll();const b=$('sb-rec');b.classList.add('rec');b.textContent='■';b.onclick=()=>recStop&&recStop();
   try{const url=await recordClip(5000);draw(`<audio controls src="${url}" style="width:100%"></audio><span class="muted small">Compare with 🔊, then say how it went.</span>`,'')}catch(e){draw(`<span class="warn">${micError('not-allowed')}</span>`,'')}}
  draw();return{retry:()=>{tries=0;draw()}}}
@@ -422,7 +431,7 @@ function speakBlock(el,expect,done){
 let actx;function beep(ok){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();if(actx.state!=='running')actx.resume();
  const t=actx.currentTime,notes=ok?[660,880]:[300,220];notes.forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=f;
  g.gain.setValueAtTime(0,t+i*.12);g.gain.linearRampToValueAtTime(.14,t+i*.12+.01);g.gain.exponentialRampToValueAtTime(.001,t+i*.12+.25);o.connect(g);g.connect(actx.destination);o.start(t+i*.12);o.stop(t+i*.12+.3)});
- soundEnd=Date.now()+400;clearTimeout(beep.q);beep.q=setTimeout(()=>{try{if(actx.state==='running')actx.suspend()}catch(e){}},700)}catch(e){}}
+ soundEnd=Date.now()+400;clearTimeout(beep.q);beep.q=setTimeout(()=>{try{const c=actx;actx=null;c.close()}catch(e){}},700)}catch(e){}}
 
 /* ---------- spaced repetition (FSRS, vendor/ts-fsrs) ---------- */
 // One card per word and skill: read (characters → sound and meaning), listen (sound → meaning),
@@ -1015,9 +1024,9 @@ applyS();
 if(C)route(); // without the content (no key yet), sync.js shows the key screen
 </script>
 <script>
-const APP_RELEASE="1.10.1";
+const APP_RELEASE="1.10.2";
 const APP_DATE="2026-12-02";
-const APP_VERSION="202612020742";
+const APP_VERSION="202612020748";
 </script>
 <script>
 // Synced between devices through the private repo Gluminou/chinese-learning-data (see sync.js):
