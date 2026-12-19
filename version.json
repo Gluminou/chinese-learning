@@ -1,8 +1,8 @@
 {
-  "v": "202612020811",
-  "version": "1.11.2",
-  "date": "2026-12-02",
+  "v": "202612190056",
+  "version": "1.11.3",
+  "date": "2026-12-19",
   "notes": [
-    "“Words not checked” now says why (tones only on this phone) and offers to check words again with one tap"
+    "Smaller footer: one line with the sync state and the version. The gear shows the rest."
   ]
 }
