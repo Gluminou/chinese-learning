@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11.7",
+    "date": "2026-12-22",
+    "notes": [
+      "Shared footer: optional adult check slot (not used here, nothing changes)"
+    ]
+  },
+  {
     "version": "1.11.6",
     "date": "2026-12-22",
     "notes": [
